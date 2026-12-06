@@ -16,8 +16,8 @@ blog:
     type: Recreate
   image:
     repository: registry.digitalocean.com/sendouq/cegarza-blog
-    tag: v1.0.47
-    digest: sha256:71aa76aa389f4ac5fa871aba38828b590a0322d11ba189008510035837a0ce92
+    tag: v1.0.48
+    digest: sha256:aae46dd8d2c00e69e97447c9d65f57a22210107aef0acd5b727773985e5078e1
     pullPolicy: IfNotPresent
   secretKeys:
   - DATABASE_URL
