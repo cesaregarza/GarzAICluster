@@ -1,0 +1,15 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "mcallen.fullname" . }}-cert
+  labels:
+    {{- include "mcallen.labels" . | nindent 4 }}
+spec:
+  secretName: {{ .Values.ingress.tls.secretName }}
+  privateKey:
+    rotationPolicy: Never
+  issuerRef:
+    name: {{ .Values.ingress.tls.issuerName }}
+    kind: ClusterIssuer
+  dnsNames:
+    - {{ .Values.site.host | quote }}

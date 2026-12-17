@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mcallen.fullname" . }}
+  labels:
+    {{- include "mcallen.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "mcallen.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mcallen.selectorLabels" . | nindent 8 }}
+      annotations:
+        # Covers server.py, the page files and data.json, so any change rolls the pod.
+        checksum/site: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # -I ignores PYTHON* variables and keeps /app off sys.path, -B writes no bytecode.
+          command:
+            - python3
+            - -I
+            - -B
+            - /app/server.py
+            - --root
+            - /app
+            - --port
+            - {{ .Values.service.targetPort | quote }}
+          env:
+            - name: PUBLIC_URL
+              value: {{ .Values.site.publicUrl | quote }}
+            - name: ALLOWED_ORIGINS
+              value: {{ .Values.site.allowedOrigins | quote }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.targetPort }}
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: site
+              mountPath: /app
+              readOnly: true
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: site
+          projected:
+            defaultMode: 0444
+            sources:
+              - configMap:
+                  name: {{ include "mcallen.fullname" . }}-app
+              - configMap:
+                  name: {{ include "mcallen.fullname" . }}-data
