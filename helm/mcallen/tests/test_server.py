@@ -250,6 +250,28 @@ class ServerTest(unittest.TestCase):
                              "params": {"name": ["search_restaurants"], "arguments": {}}})
         self.assertEqual(reply["error"]["code"], -32602)
 
+    def test_unknown_arguments_rejected(self):
+        result = self.call("search_restaurants", {"maxPrice": 1})
+        self.assertTrue(result["isError"])
+        text = result["content"][0]["text"]
+        self.assertIn("maxPrice", text)
+        self.assertIn("Did you mean max_price?", text)
+        self.assertNotIn("structuredContent", result)
+        result = self.call("get_restaurant", {"id": "taco-uno", "verbose": True})
+        self.assertTrue(result["isError"])
+        self.assertIn("verbose", result["content"][0]["text"])
+        result = self.call("search_restaurants", {"x" * 500: 1})
+        self.assertTrue(result["isError"])
+        self.assertLess(len(result["content"][0]["text"]), 300)
+        # Every documented argument is still accepted.
+        result = self.call("search_restaurants", {"query": "", "city": "McAllen", "max_price": 30,
+                                                  "recent_only": False, "limit": 5, "offset": 0})
+        self.assertFalse(result["isError"])
+
+    def test_notes_explain_fields(self):
+        for phrase in ("local means", "serviceDate", "null", "per person"):
+            self.assertIn(phrase, server.NOTES)
+
     def test_odd_ids_still_answered(self):
         body = '{"jsonrpc":"2.0","id":"\\ud800","method":"ping"}'
         resp, data = self.request("POST", "/mcp", body, {"Content-Type": "application/json"})

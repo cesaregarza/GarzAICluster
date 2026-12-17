@@ -8,18 +8,36 @@
   const FILTERS = ["q", "city", "cuisine", "price", "activity", "sort"];
   const RANK = { recent: 0, indirect: 1, unknown: 2 };
   const ACTIVITY = {
-    recent: ["Recent service", "A dated sign the kitchen was serving within 90 days of the check."],
-    indirect: ["Indirect signs", "Current menus or listings suggest it is operating, but nothing dated within 90 days of the check."],
+    recent: ["Recent service", "Dated evidence of service, including drinks, takeaway or delivery, in the 90 days before the listed check."],
+    indirect: ["Indirect signs", "Menus, listings or dated reports suggest it is operating without showing service in the 90 days before the check."],
     unknown: ["Unconfirmed", "No recent evidence either way. Call before you go."],
   };
   const BASIS = {
-    restaurant: "Based on the restaurant's own prices.",
-    pickup: "Based on pickup menu prices.",
-    delivery: "Based on delivery app prices, which often run higher than ordering at the counter.",
-    photo: "Based on a photo of the menu.",
-    listing: "Based on a public listing.",
-    local: "Estimated from comparable places nearby.",
+    restaurant: "Estimated from the restaurant's own prices.",
+    pickup: "Estimated from pickup menu prices.",
+    delivery: "Estimated from delivery app prices, which often run higher than ordering at the counter.",
+    photo: "Estimated from a photo of the menu.",
+    listing: "Estimated from a public listing.",
+    local: "Estimated from typical prices at comparable places nearby.",
   };
+  // Broad browsing facets matched against the folded cuisine description. A place can sit in several.
+  const FACETS = [
+    ["Mexican", /mexic|tex.?mex|taco|taquer|tortill|torta|gordita|elote|antojito|barbacoa|birria|botanero|poblano|veracruz|monterrey|pan dulce/],
+    ["Seafood", /seafood|cevich|fish|oyster/],
+    ["Barbecue", /barbecue|bbq/],
+    ["American", /(?<!latin )american|burger|hot dog|diner|wings|steak|\bdeli\b|sandwich|bar food|country cooking/],
+    ["Breakfast and brunch", /breakfast|brunch/],
+    ["Cafes and bakeries", /\bcafe|coffee|bakery|pan dulce|pastr|espresso|boba/],
+    ["Pizza and Italian", /pizz|italian/],
+    ["Asian", /asian|chinese|japanese|korean|vietnam|\bthai\b|filipino|sushi|teppanyaki|hibachi|robata|nikkei|poke|hawaiian/],
+    ["Middle Eastern and Mediterranean", /mediterr|middle eastern|\barab|palestin|lebanese|persian/],
+    ["Indian", /indian|pakistan/],
+    ["Latin American and Caribbean", /latin|salvador|pupusa|argentin|peruv|jamaica|caribbean/],
+    ["Vegan and healthy", /vegan|plant-based|healthy|meal prep|salad/],
+    ["Food trucks and stands", /truck|\bstand\b|stall|food-court/],
+    ["Bars and brewpubs", /\bbar and|sports bar|brewpub|taproom|cantina|cocktail|tavern|bar food/],
+  ];
+  const OTHER = "Other";
 
   const $ = (id) => document.getElementById(id);
   const ui = {
@@ -34,6 +52,8 @@
   const byId = new Map();
   let shown = PAGE;
   let rendered = "";
+  let timer = 0; // pending search-box filter
+  let listCtx = null; // last list URL and its scroll state, kept across in-page anchor jumps
 
   // ---- helpers -------------------------------------------------------------
 
@@ -102,7 +122,11 @@
       menu,
       sources,
     };
-    it.hay = fold([it.name, it.street, it.city, it.cuisine, it.description, it.food, ...menu.map((m) => m.dish)].join(" "));
+    const c = fold(it.cuisine);
+    it.facets = FACETS.filter(([, re]) => re.test(c)).map(([name]) => name);
+    const named = [...it.facets];
+    if (!it.facets.length) it.facets.push(OTHER);
+    it.hay = fold([it.name, it.street, it.city, it.cuisine, ...named, it.description, it.food, ...menu.map((m) => m.dish)].join(" "));
     it.mcallen = fold(it.city) === "mcallen";
     return it;
   }
@@ -124,17 +148,19 @@
 
   function counts(key) {
     const m = new Map();
-    for (const it of items) if (it[key]) m.set(it[key], (m.get(it[key]) || 0) + 1);
+    for (const it of items) for (const v of [].concat(it[key])) if (v) m.set(v, (m.get(v) || 0) + 1);
     return m;
   }
 
-  function fillSelect(select, map, first) {
-    const keys = [...map.keys()].sort((a, b) => (first && (a === first) !== (b === first) ? (a === first ? -1 : 1) : a.localeCompare(b)));
+  // `first` sorts to the top and `last` to the bottom, the rest alphabetically.
+  function fillSelect(select, map, first, last) {
+    const pin = (k) => (k === first ? -1 : k === last ? 1 : 0);
+    const keys = [...map.keys()].sort((a, b) => pin(a) - pin(b) || a.localeCompare(b));
     select.append(...keys.map((k) => el("option", { value: k }, `${k} (${map.get(k)})`)));
   }
 
   function buildChips(map) {
-    const top = [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10);
+    const top = [...map.entries()].filter(([name]) => name !== OTHER).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10);
     ui.chips.replaceChildren(...top.map(([name, n]) =>
       el("button", { type: "button", class: "chip", "data-cuisine": name, "aria-pressed": "false" }, name, el("span", { class: "chip-n" }, String(n)))));
     ui.chips.hidden = top.length < 2;
@@ -160,7 +186,7 @@
     const p = new URLSearchParams();
     for (const k of FILTERS) if (ui[k].value.trim()) p.set(k, ui[k].value.trim());
     const qs = p.toString();
-    history.replaceState(history.state, "", "/" + (qs ? "?" + qs : ""));
+    history.replaceState(history.state, "", "/" + (qs ? "?" + qs : "") + location.hash);
     rendered = here();
   }
 
@@ -175,7 +201,7 @@
     return items
       .filter((it) =>
         (!city || it.city === city) &&
-        (!cuisine || it.cuisine === cuisine) &&
+        (!cuisine || it.facets.includes(cuisine)) &&
         (!max || (it.price !== null && it.price <= max)) &&
         (!act || it.activity === act) &&
         t.every((w) => it.hay.includes(w)))
@@ -186,7 +212,7 @@
     const facts = [];
     if (it.activity === "recent") {
       facts.push(el("span", { class: "stamp stamp-recent" }, "Recent service"));
-      if (it.service) facts.push(el("span", null, "Seen " + fmtDate(it.service)));
+      facts.push(el("span", null, it.service ? "Evidence dated " + fmtDate(it.service) : "No exact evidence date"));
     } else {
       facts.push(el("span", { class: `stamp stamp-${it.activity}` }, ACTIVITY[it.activity][0]));
     }
@@ -200,7 +226,7 @@
           el("p", { class: "entry-facts" }, facts)),
         el("p", { class: "entry-price" },
           it.price !== null
-            ? [el("span", { class: "visually-hidden" }, "Typical meal about "), money(it.price)]
+            ? [el("span", { class: "visually-hidden" }, "Estimated meal per person about "), money(it.price)]
             : el("span", { class: "entry-noprice" }, "No price"))));
   }
 
@@ -219,7 +245,12 @@
     for (const chip of ui.chips.children) chip.setAttribute("aria-pressed", String(chip.dataset.cuisine === ui.cuisine.value));
   }
 
+  const onDetail = () => location.pathname.startsWith("/place/");
+
   function onFilter() {
+    clearTimeout(timer);
+    timer = 0;
+    if (onDetail()) return;
     shown = PAGE;
     writeUrl();
     renderList();
@@ -257,27 +288,31 @@
         addr && el("p", { class: "address" }, addr),
         el("a", { class: "maps", href: maps, rel: "noopener noreferrer" }, "Search Google Maps ↗")),
       el("dl", { class: "facts" },
-        fact("Typical meal",
+        fact("Meal estimate",
           it.price !== null
-            ? [el("strong", { class: "big-price" }, "About " + money(it.price)), el("small", null, "One meal before tax, tips and fees. " + (BASIS[it.basis] || ""))]
+            ? [el("strong", { class: "big-price" }, "About " + money(it.price)), el("small", null, "Estimate for one meal per person before tax, tips and fees. " + (BASIS[it.basis] || ""))]
             : el("strong", null, "No price found")),
         fact("Hours", el("strong", null, it.hours || "Not listed"), el("small", null, "As listed in sources. Call to confirm.")),
         fact("Evidence",
           el("span", { class: `stamp stamp-${it.activity}` }, label),
-          it.service && el("strong", { class: "after-stamp" }, "Serving seen " + fmtDate(it.service)),
-          el("small", null, note)),
+          it.service
+            ? el("strong", { class: "after-stamp" }, "Evidence dated " + fmtDate(it.service))
+            : it.activity === "recent" && el("strong", { class: "after-stamp" }, "No exact evidence date"),
+          el("small", null, note + (it.service
+            ? " The evidence date is the date on the report or page, which can be its publication date."
+            : it.activity === "recent" ? " Some reports give only a month." : ""))),
         fact("Last checked", el("strong", null, fmtDate(it.checked) || "Not recorded"))),
     ];
     if (it.description) out.push(el("p", { class: "description" }, it.description));
     if (it.food) out.push(el("section", { class: "detail-block" }, el("h2", null, "The food"), el("p", null, it.food)));
     if (it.menu.length) {
       out.push(el("section", { class: "detail-block" },
-        el("h2", null, "Menu prices found"),
+        el("h2", null, "Sample menu prices"),
         el("table", { class: "menu" },
-          el("caption", { class: "visually-hidden" }, "Dishes and prices seen in sources"),
+          el("caption", { class: "visually-hidden" }, "Dishes and prices listed in sources"),
           el("tbody", null, it.menu.map((m) =>
             el("tr", null, el("th", { scope: "row" }, m.dish), el("td", null, m.price !== null ? money(m.price) : "")))))
-        , el("p", { class: "fine" }, "As shown in sources, before tax. Prices change.")));
+        , el("p", { class: "fine" }, "Single items as shown in sources, before tax. They are separate from the meal estimate above and can change.")));
     }
     if (it.sources.length) {
       out.push(el("section", { class: "detail-block" },
@@ -308,9 +343,12 @@
   const here = () => location.pathname + location.search;
 
   function route() {
+    clearTimeout(timer);
+    timer = 0;
     rendered = here();
     const m = location.pathname.match(/^\/place\/([^/]+)\/?$/);
     if (!m) return showList();
+    listCtx = (history.state && history.state.list) || null;
     let id = null;
     try {
       id = decodeURIComponent(m[1]);
@@ -321,15 +359,22 @@
   }
 
   function openPlace(id) {
-    history.replaceState({ ...(history.state || {}), scroll: window.scrollY, shown, focus: id }, "");
-    history.pushState({ fromList: true }, "", placeUrl(id));
+    // A query typed just before the click is still waiting on its timer. Save it to the list URL first.
+    if (timer) {
+      clearTimeout(timer);
+      timer = 0;
+      shown = PAGE;
+      writeUrl();
+    }
+    const state = { ...(history.state || {}), scroll: window.scrollY, shown, focus: id };
+    history.replaceState(state, "");
+    history.pushState({ fromList: true, list: { url: here(), state } }, "", placeUrl(id));
     route();
   }
 
   // ---- events --------------------------------------------------------------
 
   function wire() {
-    let timer = 0;
     ui.q.addEventListener("input", () => {
       clearTimeout(timer);
       timer = setTimeout(onFilter, 150);
@@ -365,11 +410,13 @@
     });
     ui.back.addEventListener("click", (e) => {
       e.preventDefault();
-      if (history.state && history.state.fromList) return history.back();
-      history.pushState(null, "", "/");
+      // After an in-page anchor the entry before this one is the same place, so go back only without a hash.
+      if (history.state && history.state.fromList && !location.hash) return history.back();
+      history.pushState(listCtx ? listCtx.state : null, "", listCtx ? listCtx.url : "/");
       route();
     });
-    // In-page anchors (#method, #agents) also fire popstate. Only a new path or query re-renders.
+    // In-page anchors (#method, #agents) also fire popstate and leave history.state empty.
+    // Only a new path or query re-renders, and listCtx keeps the list filters meanwhile.
     window.addEventListener("popstate", () => {
       if (here() !== rendered) route();
     });
@@ -404,13 +451,25 @@
     const r = data.research || {};
     const ok = (n) => Number.isInteger(n) && n >= 0;
     const parts = [];
-    if (ok(r.visits)) parts.push(plural(r.visits, "Baton research visit"));
-    if (ok(r.posts)) parts.push(plural(r.posts, "post"));
+    if (ok(r.visits)) parts.push(plural(r.visits, "online agent session"));
+    if (ok(r.posts)) parts.push(plural(r.posts, "research board post"));
     if (parts.length) {
       const research = $("research");
-      research.textContent = `This edition draws on ${parts.join(" and ")}.`;
+      research.textContent = `The latest survey ran ${parts.join(" and ")}. This edition also builds on earlier surveys.`;
       research.hidden = false;
     }
+  }
+
+  function tally() {
+    const recent = items.filter((it) => it.activity === "recent").length;
+    const priced = items.filter((it) => it.menu.length).length;
+    const out = $("tally");
+    out.replaceChildren(...dots([
+      plural(items.length, "place"),
+      `${int(recent)} with recent dated evidence`,
+      `${int(priced)} with sample menu prices`,
+    ]));
+    out.hidden = !items.length;
   }
 
   async function start() {
@@ -430,9 +489,10 @@
       .map(normalize)
       .filter((it) => it.id && !byId.has(it.id) && byId.set(it.id, it));
     edition(data);
-    const cuisines = counts("cuisine");
+    tally();
+    const cuisines = counts("facets");
     fillSelect(ui.city, counts("city"), "McAllen");
-    fillSelect(ui.cuisine, cuisines);
+    fillSelect(ui.cuisine, cuisines, null, OTHER);
     buildChips(cuisines);
     wire();
     route();

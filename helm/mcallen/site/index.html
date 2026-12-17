@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Valley Table · Where to eat in McAllen and the Rio Grande Valley</title>
-<meta name="description" content="A searchable guide to restaurants in McAllen and the Texas Rio Grande Valley, with menu prices, dated evidence and source links. Powered by Baton.">
+<meta name="description" content="A searchable guide to restaurants in McAllen and the Texas Rio Grande Valley, with meal estimates, sample menu prices, evidence dates and source links. Powered by Baton.">
 <meta name="theme-color" content="#f5efe0">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
@@ -48,7 +48,8 @@
 
 <main id="main">
   <section id="list-view" aria-labelledby="list-title">
-    <h1 id="list-title" class="lede">Menu prices, source links and the last dated sign each kitchen was serving. Search by dish, street or town.</h1>
+    <h1 id="list-title" class="lede">Meal estimates, sample menu prices, source links and the latest dated evidence of service. Search by dish, street or town.</h1>
+    <p class="tally" id="tally" hidden></p>
 
     <form class="filters" id="filters" role="search" autocomplete="off">
       <div class="field field-search">
@@ -67,7 +68,7 @@
         <select id="cuisine" name="cuisine"><option value="">All cuisines</option></select>
       </div>
       <div class="field">
-        <label for="price">Typical meal</label>
+        <label for="price">Meal estimate</label>
         <select id="price" name="price">
           <option value="">Any price</option>
           <option value="10">Up to $10</option>
@@ -120,20 +121,21 @@
     <h2 id="method-title">How this guide is made</h2>
     <div class="about-cols">
       <div>
-        <p>Valley Table is built from wide research by Baton. Baton visits restaurant websites, menus, pickup and delivery pages, public listings and posts as an ordinary guest would, and records what each source showed with a link and a date.</p>
-        <p>Entries change when Baton returns to those sources on a later visit and when an independent check confirms or corrects what it found. Every entry shows the day it was last checked.</p>
+        <p>Valley Table is built from wide research by Baton. Baton coordinates research agents that check restaurant sites, menus, pickup and delivery pages, public listings and dated reports online. Each finding is recorded with a link and, when the source gives one, a date.</p>
+        <p>An evidence date is the date on the report or page, which can be its publication date. Some reports give only a month, so those entries have no exact date. The guide makes no claim that anyone ate there, that a place is open now or that a particular kitchen service ran.</p>
+        <p>Entries change when a later survey returns to those sources and when an independent check confirms or corrects what was found. Every entry shows the day it was last checked.</p>
         <p>Restaurants close, move and change menus. When a source and the restaurant disagree, trust the restaurant.</p>
         <p id="research" hidden></p>
       </div>
       <dl class="legend">
         <dt><span class="stamp stamp-recent">Recent service</span></dt>
-        <dd>A dated sign the kitchen was serving within 90 days of the check.</dd>
+        <dd>Dated evidence of service, including drinks, takeaway or delivery, in the 90 days before the listed check.</dd>
         <dt><span class="stamp stamp-indirect">Indirect signs</span></dt>
-        <dd>Current menus or listings suggest it is operating, but nothing dated inside that window.</dd>
+        <dd>Menus, listings or dated reports suggest it is operating without showing service in that window.</dd>
         <dt><span class="stamp stamp-unknown">Unconfirmed</span></dt>
         <dd>No recent evidence either way. Call before you go.</dd>
         <dt>Prices</dt>
-        <dd>An estimate for one meal before tax, tips and fees, with the basis named on each entry. Delivery prices often run higher. A local estimate comes from comparable places nearby.</dd>
+        <dd>The price in the list is an estimate for one meal per person before tax, tips and fees, with its basis named on each entry. Sample menu prices are single items copied from sources and kept separate from that estimate. A delivery estimate uses delivery app prices, which often run higher. A local estimate comes from typical prices at comparable places nearby.</dd>
         <dt>Hours</dt>
         <dd>Copied from sources and easy to go stale. This guide never knows whether a place is open right now.</dd>
       </dl>
@@ -160,8 +162,8 @@
       <button type="button" class="copy" data-copy="mcp-config">Copy</button>
     </div>
     <ul class="tools">
-      <li><code>search_restaurants</code> finds places by words and dishes, city, top price and recent evidence, up to 15 at a time.</li>
-      <li><code>get_restaurant</code> returns one full entry with its menu prices, dates and source links.</li>
+      <li><code>search_restaurants</code> finds places by words and dishes, city, top meal estimate and recent evidence, up to 15 at a time.</li>
+      <li><code>get_restaurant</code> returns one full entry with its meal estimate, sample menu prices, evidence date and source links.</li>
     </ul>
     <p>The same data is available as one JSON file at <a href="/api/restaurants">/api/restaurants</a>.</p>
   </section>

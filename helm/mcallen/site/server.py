@@ -62,9 +62,19 @@ SECURITY_HEADERS = {
 ACTIVITY_RANK = {"recent": 0, "indirect": 1, "unknown": 2}
 
 NOTES = (
-    "Prices estimate one meal before tax, tips and fees. Delivery-based prices may "
-    "run higher. Hours come from sources and may be out of date. This guide cannot "
-    "tell whether a place is open now."
+    "Baton coordinates research agents that check restaurant sites, menus and dated "
+    "reports online. price estimates one meal per person before tax, tips and fees, "
+    "and the sample prices in menu are single items kept separate from that estimate. "
+    "priceBasis names where the estimate comes from. delivery means delivery app "
+    "prices, which often run higher. local means typical prices at comparable places "
+    "nearby. activity recent means dated evidence of service, including drinks, "
+    "takeaway or delivery, in the 90 days before checked. indirect means menus, "
+    "listings or dated reports that suggest operation without showing service in that "
+    "window. unknown means no recent evidence either way. serviceDate is the date on "
+    "the report or page, which can be its publication date, and is null when no exact "
+    "day is known, for example month-only evidence. Hours come from sources and may be "
+    "out of date. The guide makes no claim about in-person visits, opening now or a "
+    "particular kitchen service."
 )
 
 TOOLS = [
@@ -74,8 +84,8 @@ TOOLS = [
         "description": (
             "Search the Valley Table guide to restaurants in McAllen and the Texas "
             "Rio Grande Valley. Words match names, dishes, cuisines, streets, cities "
-            "and descriptions. Results are ordered with recent service evidence and "
-            "menu prices first, and each result links to its sources."
+            "and descriptions. Results are ordered with recent dated evidence of service "
+            "and sample menu prices first, and each result links to its sources."
         ),
         "inputSchema": {
             "type": "object",
@@ -93,11 +103,11 @@ TOOLS = [
                 "max_price": {
                     "type": "number",
                     "minimum": 0,
-                    "description": "Highest estimated single-meal price in US dollars. Places without a price are excluded.",
+                    "description": "Highest per-person meal estimate in US dollars. Places without an estimate are excluded.",
                 },
                 "recent_only": {
                     "type": "boolean",
-                    "description": "Only places with dated service evidence within 90 days of their check.",
+                    "description": "Only places with dated evidence of service in the 90 days before their check.",
                 },
                 "limit": {
                     "type": "integer",
@@ -121,8 +131,8 @@ TOOLS = [
         "name": "get_restaurant",
         "title": "Get restaurant",
         "description": (
-            "Get one Valley Table entry by id, with address, hours as listed, price "
-            "estimate and basis, menu prices, evidence dates and source links."
+            "Get one Valley Table entry by id, with address, hours as listed, meal "
+            "estimate and basis, sample menu prices, evidence date and source links."
         ),
         "inputSchema": {
             "type": "object",
@@ -335,9 +345,27 @@ def tool_result(payload: dict, is_error: bool = False) -> dict:
     return result
 
 
+def check_arg_names(tool: str, args: dict, allowed: tuple) -> None:
+    """Reject keys the schema does not list, so a typo such as maxPrice is never silently ignored."""
+    unknown = [k for k in args if k not in allowed]
+    if not unknown:
+        return
+    key = str(unknown[0])
+    shown = key if len(key) <= 40 else key[:40] + "..."
+    def squash(s: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", s.lower())
+
+    hint = next((" Did you mean %s?" % a for a in allowed if squash(a) == squash(key)), "")
+    raise ToolError(
+        "Unknown argument %r.%s %s accepts %s."
+        % (shown, hint, tool, ", ".join(allowed) if allowed else "no arguments")
+    )
+
+
 class MCP:
     def __init__(self, guide: Guide):
         self.tools = {"search_restaurants": guide.search, "get_restaurant": guide.get}
+        self.arg_names = {t["name"]: tuple(t["inputSchema"]["properties"]) for t in TOOLS}
 
     def handle(self, msg) -> tuple[int, dict | None]:
         """Return (HTTP status, JSON-RPC reply or None for 202)."""
@@ -384,6 +412,7 @@ class MCP:
             try:
                 if not isinstance(args, dict):
                     raise ToolError("arguments must be an object")
+                check_arg_names(name, args, self.arg_names[name])
                 result = tool_result(fn(args))
             except ToolError as exc:
                 result = tool_result({"error": str(exc)}, is_error=True)
