@@ -25,7 +25,7 @@
     ["Mexican", /mexic|tex.?mex|taco|taquer|tortill|torta|gordita|elote|antojito|barbacoa|birria|botanero|poblano|veracruz|monterrey|pan dulce/],
     ["Seafood", /seafood|cevich|fish|oyster/],
     ["Barbecue", /barbecue|bbq/],
-    ["American", /(?<!latin )american|burger|hot dog|diner|wings|steak|\bdeli\b|sandwich|bar food|country cooking/],
+    ["American", /\bamerican|burger|hot dog|diner|wings|steak|\bdeli\b|sandwich|bar food|country cooking/],
     ["Breakfast and brunch", /breakfast|brunch/],
     ["Cafes and bakeries", /\bcafe|coffee|bakery|pan dulce|pastr|espresso|boba/],
     ["Pizza and Italian", /pizz|italian/],
@@ -122,11 +122,10 @@
       menu,
       sources,
     };
-    const c = fold(it.cuisine);
+    const c = fold(it.cuisine).replace(/latin american/g, "latinamerican");
     it.facets = FACETS.filter(([, re]) => re.test(c)).map(([name]) => name);
-    const named = [...it.facets];
     if (!it.facets.length) it.facets.push(OTHER);
-    it.hay = fold([it.name, it.street, it.city, it.cuisine, ...named, it.description, it.food, ...menu.map((m) => m.dish)].join(" "));
+    it.hay = fold([it.name, it.street, it.city, it.cuisine, it.description, it.food, ...menu.map((m) => m.dish)].join(" "));
     it.mcallen = fold(it.city) === "mcallen";
     return it;
   }
@@ -216,7 +215,7 @@
     } else {
       facts.push(el("span", { class: `stamp stamp-${it.activity}` }, ACTIVITY[it.activity][0]));
     }
-    if (it.menu.length) facts.push(el("span", null, plural(it.menu.length, "menu price")));
+    if (it.menu.length) facts.push(el("span", null, plural(it.menu.length, "sample menu price")));
     return el("li", { class: "entry" },
       el("article", null,
         el("div", { class: "entry-body" },
@@ -416,9 +415,11 @@
       route();
     });
     // In-page anchors (#method, #agents) also fire popstate and leave history.state empty.
-    // Only a new path or query re-renders, and listCtx keeps the list filters meanwhile.
+    // Only a new path or query re-renders. On a place page the list context is copied onto
+    // the anchor's entry so All places still returns to the filtered list, even after a reload.
     window.addEventListener("popstate", () => {
-      if (here() !== rendered) route();
+      if (here() !== rendered) return route();
+      if (onDetail() && !history.state && listCtx) history.replaceState({ list: listCtx }, "");
     });
   }
 
@@ -455,7 +456,7 @@
     if (ok(r.posts)) parts.push(plural(r.posts, "research board post"));
     if (parts.length) {
       const research = $("research");
-      research.textContent = `The latest survey ran ${parts.join(" and ")}. This edition also builds on earlier surveys.`;
+      research.textContent = `The latest survey counted ${parts.join(" and ")}. This edition also builds on earlier surveys.`;
       research.hidden = false;
     }
   }

@@ -63,18 +63,19 @@ ACTIVITY_RANK = {"recent": 0, "indirect": 1, "unknown": 2}
 
 NOTES = (
     "Baton coordinates research agents that check restaurant sites, menus and dated "
-    "reports online. price estimates one meal per person before tax, tips and fees, "
-    "and the sample prices in menu are single items kept separate from that estimate. "
-    "priceBasis names where the estimate comes from. delivery means delivery app "
-    "prices, which often run higher. local means typical prices at comparable places "
-    "nearby. activity recent means dated evidence of service, including drinks, "
-    "takeaway or delivery, in the 90 days before checked. indirect means menus, "
-    "listings or dated reports that suggest operation without showing service in that "
-    "window. unknown means no recent evidence either way. serviceDate is the date on "
-    "the report or page, which can be its publication date, and is null when no exact "
-    "day is known, for example month-only evidence. Hours come from sources and may be "
-    "out of date. The guide makes no claim about in-person visits, opening now or a "
-    "particular kitchen service."
+    "reports online. The price field estimates one meal per person before tax, tips "
+    "and fees. Sample prices in menu (dishes in search results) are single items kept "
+    "separate from that estimate. The priceBasis field names where the estimate comes "
+    "from. A basis of delivery means delivery app prices, which often run higher. A "
+    "basis of local means typical prices at comparable places nearby. An activity of "
+    "recent means dated evidence of service, including drinks, takeaway or delivery, "
+    "in the 90 days before checked. An activity of indirect means menus, listings or "
+    "dated reports that suggest operation without showing service in that window. An "
+    "activity of unknown means no recent evidence either way. The serviceDate field is "
+    "the date on the report or page, which can be its publication date, and is null "
+    "when no exact day is known, for example month-only evidence. Hours come from "
+    "sources and may be out of date. The guide makes no claim about in-person visits, "
+    "being open now or a particular kitchen service."
 )
 
 TOOLS = [
