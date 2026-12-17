@@ -1,0 +1,39 @@
+# mcallen.garz.ai serves Valley Table. The app (site/server.py) and its files
+# (site/*.html, *.css, *.js, *.svg, data.json) ship in ConfigMaps built from
+# this chart, so changing any of them rolls the pod through a checksum.
+replicaCount: 1
+
+image:
+  repository: python
+  tag: "3.13-slim"
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+site:
+  host: mcallen.garz.ai
+  publicUrl: https://mcallen.garz.ai
+  # Browser Origins accepted on POST /mcp. Requests without Origin are allowed.
+  allowedOrigins: https://mcallen.garz.ai
+
+service:
+  port: 80
+  targetPort: 8080
+
+ingress:
+  className: traefik-nginx
+  annotations:
+    external-dns.alpha.kubernetes.io/cloudflare-proxied: "true"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+  tls:
+    secretName: mcallen-tls
+    issuerName: letsencrypt-prod
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 48Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: mcallen
+description: Valley Table, a restaurant guide to McAllen and the Rio Grande Valley with a read-only MCP endpoint, served by one stdlib Python process.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

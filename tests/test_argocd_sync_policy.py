@@ -26,6 +26,7 @@ EXPECTED_AUTOMATED_APPLICATIONS = {
     "garz-ai",
     "garz-ai-secrets",
     "health-buddy-site",
+    "mcallen",
     "metrics-server",
     "poetry",
     "poetry-secrets",
