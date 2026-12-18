@@ -156,6 +156,11 @@ ASSETS = {
     "/geist-mono.woff2": ("geist-mono.woff2", "font/woff2"),
     "/api/restaurants": ("data.json", "application/json; charset=utf-8"),
 }
+# Every script and style above is also served at /assets/<digest>/<name>, a URL that changes
+# with its bytes, and page heads point there. The plain paths stay for old pages.
+PINNED = tuple(p for p in ASSETS if p.endswith((".js", ".css")))
+PINNED_REF = re.compile(r'\b(src|href)="([^"]*)"')
+IMMUTABLE = "public, max-age=31536000, immutable"
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -898,6 +903,11 @@ class App:
         for path, (name, ctype) in ASSETS.items():
             with open(os.path.join(root, name), "rb") as fh:
                 self.assets[path] = Asset(fh.read(), ctype)
+        # Exact fingerprint paths only. The digest is the asset's own ETag, taken from its bytes.
+        self.urls = {path: "/assets/%s%s" % (self.assets[path].etag.strip('"'), path) for path in PINNED}
+        self.pinned = {url: self.assets[path] for path, url in self.urls.items()}
+        home = self.assets["/"]
+        self.assets["/"] = Asset(self.pin(home.body.decode()).encode(), home.content_type)
         data = json.loads(self.assets["/api/restaurants"].body)
         self.guide = Guide(data, public_url)
         self.mcp = MCP(self.guide)
@@ -918,6 +928,14 @@ class App:
         self._guide_json: Asset | None = None
         self._pages: dict[str, Asset] = {}
         self.today()  # bad hours or catalog data fails at startup, not on the first visit
+
+    def pin(self, html: str) -> str:
+        """The page with each exact script or style reference in its head pointed at the fingerprint path."""
+        head, end, rest = html.partition("</head>")
+        if not end:
+            return html
+        head = PINNED_REF.sub(lambda m: '%s="%s"' % (m[1], self.urls.get(m[2], m[2])), head)
+        return head + end + rest
 
     def today(self) -> tuple[dict, Asset, dict[str, Asset]]:
         """The summary, its JSON and the place page cache for today's local date, rebuilt when the date turns."""
@@ -945,7 +963,7 @@ class App:
         summary, _, pages = self.today()
         page = pages.get(rid)
         if page is None:
-            page = Asset(place.render(self.guide, rid, summary).encode(), "text/html; charset=utf-8")
+            page = Asset(self.pin(place.render(self.guide, rid, summary)).encode(), "text/html; charset=utf-8")
             pages[rid] = page
         return page
 
@@ -991,8 +1009,8 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(payload, separators=(",", ":")).encode()
         self.send(status, body, "application/json", {"Cache-Control": "no-store"})
 
-    def send_asset(self, asset: Asset, status: int = 200):
-        headers = {"Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
+    def send_asset(self, asset: Asset, status: int = 200, cache: str = "no-cache"):
+        headers = {"Cache-Control": cache, "Vary": "Accept-Encoding"}
         if status == 200:
             headers["ETag"] = asset.etag
             tags = [t.strip() for t in self.headers.get("If-None-Match", "").split(",")]
@@ -1035,6 +1053,12 @@ class Handler(BaseHTTPRequestHandler):
             if page is None:
                 return self.send(404, b"Not found\n", "text/plain; charset=utf-8")
             return self.send_asset(page)
+        if path.startswith("/assets/"):
+            # A stale or unknown fingerprint is never answered with other bytes, and is not kept.
+            asset = self.app.pinned.get(path)
+            if asset is None:
+                return self.send(404, b"Not found\n", "text/plain; charset=utf-8", {"Cache-Control": "no-store"})
+            return self.send_asset(asset, cache=IMMUTABLE)
         asset = self.app.assets.get(path)
         if asset is None:
             return self.send(404, b"Not found\n", "text/plain; charset=utf-8")

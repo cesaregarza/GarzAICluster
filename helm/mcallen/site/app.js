@@ -1314,6 +1314,8 @@
     // The page ships these disabled, so nothing typed or picked before the guide loads is lost.
     for (const node of [ui.q, ui.sort, ui.startShow, ...document.querySelectorAll(".food-line")]) node.disabled = false;
     render();
+    // The page started, so the plain reload link for a stuck start is no longer needed.
+    $("reload")?.remove();
   }
 
   if ("scrollRestoration" in history) history.scrollRestoration = "manual";
