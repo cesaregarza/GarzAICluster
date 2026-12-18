@@ -2,6 +2,8 @@
 {{- $semantic := .Values.semantic.enabled -}}
 {{- $index := .Files.Get "site/menu.idx" -}}
 {{- $keyDir := "/var/run/secrets/valley-table" -}}
+{{- $hours := include "mcallen.hoursEnabled" . -}}
+{{- $hoursDir := "/var/run/valley-hours" -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -51,6 +53,10 @@ spec:
             - /app
             - --port
             - {{ .Values.service.targetPort | quote }}
+            {{- if $hours }}
+            - --hours-snapshot
+            - {{ $hoursDir }}/guide.snapshot
+            {{- end }}
           env:
             - name: PUBLIC_URL
               value: {{ .Values.site.publicUrl | quote }}
@@ -93,6 +99,12 @@ spec:
               mountPath: {{ $keyDir }}
               readOnly: true
             {{- end }}
+            {{- if $hours }}
+            # The whole directory, never a subPath, so the kubelet swaps in new data without a restart.
+            - name: hours
+              mountPath: {{ $hoursDir }}
+              readOnly: true
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       volumes:
@@ -116,4 +128,16 @@ spec:
             items:
               - key: api-key
                 path: api-key
+        {{- end }}
+        {{- if $hours }}
+        # Maintained outside this chart and never templated. Optional, so the pod starts and
+        # serves the bundled guide while the object or its key is missing.
+        - name: hours
+          configMap:
+            name: {{ include "mcallen.fullname" . }}-hours
+            optional: true
+            defaultMode: 0444
+            items:
+              - key: guide.snapshot
+                path: guide.snapshot
         {{- end }}

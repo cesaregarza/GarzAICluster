@@ -10,6 +10,12 @@ as are the Explore index and key. After that the process reads no files. Its
 only outbound network use is Explore: a phrase a visitor submits from this
 site is sent to OpenAI for an embedding, when a key and a valid index are
 configured. Mood buttons, ordinary search, place pages and MCP stay local.
+
+The one exception is opt-in. With --hours-snapshot FILE the process looks at
+that one operator-named file every few seconds and, when it holds a complete
+guide that differs from the bundled data.json only in listed weekly hours and
+the guide date, serves that guide instead. Anything else keeps the guide
+already being served. See research/guide-store.md.
 """
 
 from __future__ import annotations
@@ -21,9 +27,12 @@ import json
 import math
 import os
 import re
+import stat
 import sys
 import threading
+import time
 import unicodedata
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -178,6 +187,15 @@ SECURITY_HEADERS = {
 }
 
 POST_ONLY = ("/mcp", "/api/explore")
+
+# ---- hours snapshot -----------------------------------------------------------
+# The file --hours-snapshot names is one JSON header line, then the exact guide bytes:
+#   {"kind":"valley-table.guide-snapshot.v1","revision":"<sha256 of the guide bytes>","size":<their length>}
+MAX_GUIDE = 620_000  # bytes of guide a snapshot may hold, the same cap the menu importer keeps
+SNAPSHOT_KIND = "valley-table.guide-snapshot.v1"
+SNAPSHOT_HEADER = 256
+REFRESH_SECONDS = 5  # the least time between two looks at the snapshot file
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 ACTIVITY_RANK ={"recent": 0, "indirect": 1, "unknown": 2}
 
@@ -768,6 +786,90 @@ def _no_constant(name: str):
     raise ValueError("non-finite number")
 
 
+def strict_json(raw: bytes):
+    """UTF-8 JSON with no duplicate key and no non-finite number. Raises ValueError."""
+    try:
+        return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_keys, parse_constant=_no_constant)
+    except RecursionError:
+        raise ValueError("nested too deeply") from None
+
+
+def weekly_hours(text: object) -> bool:
+    """True for regular weekly hours in their one canonical spelling.
+
+    Every day is listed as time ranges or Closed, at least one day is open, and the
+    text is exactly what the hours reader would write back: runs of days with the
+    same listing, Monday first, such as
+    "Mon–Thu 11 am–10 pm · Fri–Sat 11 am–11 pm · Sun 11 am–10 pm".
+    """
+    if not isinstance(text, str):
+        return False
+    week = hours.week(text)
+    if hours.UNCLEAR in week or hours.NOT_LISTED in week or hours.ALL_DAY in week or set(week) == {hours.CLOSED}:
+        return False
+    runs: list[list[str]] = []
+    for day, listed in zip(WEEKDAYS, week):
+        if runs and runs[-1][2] == listed:
+            runs[-1][1] = day
+        else:
+            runs.append([day, day, listed])
+    return text == " · ".join("%s %s" % (a if a == b else a + "–" + b, listed) for a, b, listed in runs)
+
+
+def _exact(value: object) -> str:
+    """A value as text that keeps key order and tells 1 from 1.0 from true."""
+    return json.dumps(value, ensure_ascii=False)
+
+
+def hours_changes(base: object, new: object) -> list[str]:
+    """Ids of the branches whose hours differ between two parsed guides.
+
+    Raises ValueError unless that is the whole difference: the same fields and
+    branches in the same order, every value outside "hours" and "updated" exactly
+    equal, each changed hours text passing weekly_hours(), and a changed guide
+    date a real day that does not move back. Messages never quote guide text.
+    """
+    if not isinstance(base, dict) or not isinstance(new, dict) or list(base) != list(new):
+        raise ValueError("guide fields differ")
+    old, now = base.get("restaurants"), new.get("restaurants")
+    if not isinstance(old, list) or not isinstance(now, list) or len(old) != len(now):
+        raise ValueError("branch list differs")
+    if _exact({**base, "updated": None, "restaurants": None}) != _exact({**new, "updated": None, "restaurants": None}):
+        raise ValueError("guide differs outside hours")
+    was, day = base.get("updated"), new.get("updated")
+    if _exact(was) != _exact(day):
+        if not isinstance(day, str) or not DAY.match(day):
+            raise ValueError("guide date is not a day")
+        date.fromisoformat(day)
+        if isinstance(was, str) and DAY.match(was) and day < was:
+            raise ValueError("guide date moves back")
+    changed = []
+    for a, b in zip(old, now):
+        if (not isinstance(a, dict) or not isinstance(b, dict) or list(a) != list(b)
+                or _exact({**a, "hours": None}) != _exact({**b, "hours": None})):
+            raise ValueError("a branch differs outside its hours")
+        if _exact(a.get("hours")) != _exact(b.get("hours")):
+            if not weekly_hours(b.get("hours")):
+                raise ValueError("changed hours are not regular weekly hours")
+            changed.append(b.get("id"))
+    return changed
+
+
+def _hours_of(data: dict) -> list:
+    """Every branch's hours value in guide order, for comparing two guides with the same branches."""
+    return [r.get("hours") for r in data["restaurants"]]
+
+
+def snapshot_body(raw: bytes) -> bytes:
+    """The guide bytes in a snapshot file, once its header line vouches for them. Raises ValueError."""
+    head, sep, body = raw.partition(b"\n")
+    if not sep or len(head) > SNAPSHOT_HEADER or not 0 < len(body) <= MAX_GUIDE:
+        raise ValueError("not a snapshot")
+    if strict_json(head) != {"kind": SNAPSHOT_KIND, "revision": hashlib.sha256(body).hexdigest(), "size": len(body)}:
+        raise ValueError("snapshot does not match its header")
+    return body
+
+
 def explore_request(raw: bytes) -> dict | None:
     """Explorer arguments from a POST /api/explore body, or None when it is not exactly one valid request."""
     try:
@@ -897,8 +999,23 @@ class MCP:
         return 200, {"jsonrpc": "2.0", "id": rid, "result": result}
 
 
+class View:
+    """One guide on one local date. A request takes one View and reads nothing else, so
+    its reply never mixes two guides or two days."""
+
+    def __init__(self, data: Asset, guide: Guide, mcp: MCP, day: date, summary: dict):
+        self.data = data  # the guide's own bytes, served at /api/restaurants
+        self.guide = guide
+        self.mcp = mcp
+        self.day = day
+        self.summary = summary
+        body = json.dumps(summary, ensure_ascii=False, separators=(",", ":")).encode()
+        self.guide_json = Asset(body, "application/json; charset=utf-8")
+        self.pages: dict[str, Asset] = {}
+
+
 class App:
-    def __init__(self, root: str, public_url: str, origins: list[str]):
+    def __init__(self, root: str, public_url: str, origins: list[str], hours_snapshot: str | None = None):
         self.assets = {}
         for path, (name, ctype) in ASSETS.items():
             with open(os.path.join(root, name), "rb") as fh:
@@ -922,12 +1039,19 @@ class App:
             sys.stderr.write("explore off: %s\n" % type(exc).__name__)
             self.explorer = None
         self.explore_live = self.explorer is not None and self.explorer.available is True
+        # The bundled guide is what every snapshot is checked against. Explore stays on it
+        # for good, index, budgets and caches included: a snapshot changes only hours and
+        # the guide date, which Explore never reads.
+        self._bundled = (data, self.assets["/api/restaurants"], self.guide)
+        self._data = self.assets["/api/restaurants"]
+        self.snapshot = hours_snapshot
+        self._stamp: object = None  # the snapshot file last looked at, good or bad
+        self._next_look = 0.0
+        self._looking = threading.Lock()
         self._lock = threading.Lock()
-        self._day = None  # the local date the cached pages below were built for
-        self._summary: dict = {}
-        self._guide_json: Asset | None = None
-        self._pages: dict[str, Asset] = {}
-        self.today()  # bad hours or catalog data fails at startup, not on the first visit
+        # Bad hours or catalog data fails at startup, not on the first visit.
+        self._view = self._build(self._data, self.guide, self.mcp, hours.local_date())
+        self.refresh()  # a verified snapshot already in place is served from the first request
 
     def pin(self, html: str) -> str:
         """The page with each exact script or style reference in its head pointed at the fingerprint path."""
@@ -937,35 +1061,119 @@ class App:
         head = PINNED_REF.sub(lambda m: '%s="%s"' % (m[1], self.urls.get(m[2], m[2])), head)
         return head + end + rest
 
-    def today(self) -> tuple[dict, Asset, dict[str, Asset]]:
-        """The summary, its JSON and the place page cache for today's local date, rebuilt when the date turns."""
+    def _build(self, data: Asset, guide: Guide, mcp: MCP, day: date) -> View:
+        summary = catalog.summary(guide, day)
+        summary["explore"] = self.explore_live
+        summary["food"], picks, proofs = foods.assign(guide, summary["restaurants"])
+        for it in summary["restaurants"]:
+            it["menuCount"] = guide.index[it["id"]]["menu_count"]
+            it["kinds"] = picks[it["id"]]
+            it["proof"] = proofs.get(it["id"], {})
+        return View(data, guide, mcp, day, summary)
+
+    def view(self) -> View:
+        """The guide and today's pages for one request, rebuilt when the local date turns."""
+        self.refresh()
         day = hours.local_date()
         with self._lock:
-            if day != self._day:
-                summary = catalog.summary(self.guide, day)
-                summary["explore"] = self.explore_live
-                summary["food"], picks, proofs = foods.assign(self.guide, summary["restaurants"])
-                for it in summary["restaurants"]:
-                    it["menuCount"] = self.guide.index[it["id"]]["menu_count"]
-                    it["kinds"] = picks[it["id"]]
-                    it["proof"] = proofs.get(it["id"], {})
-                body = json.dumps(summary, ensure_ascii=False, separators=(",", ":")).encode()
-                self._summary = summary
-                self._guide_json = Asset(body, "application/json; charset=utf-8")
-                self._pages = {}
-                self._day = day
-            return self._summary, self._guide_json, self._pages
+            if self._view.day != day:
+                self._view = self._build(self._data, self.guide, self.mcp, day)
+            return self._view
 
-    def place_page(self, rid: str) -> Asset | None:
+    def today(self) -> tuple[dict, Asset, dict[str, Asset]]:
+        """The summary, its JSON and the place page cache for today's local date."""
+        view = self.view()
+        return view.summary, view.guide_json, view.pages
+
+    def place_page(self, rid: str, view: View | None = None) -> Asset | None:
         """The full place page for a known id, or None."""
-        if rid not in self.guide.by_id:
+        view = view or self.view()
+        if rid not in view.guide.by_id:
             return None
-        summary, _, pages = self.today()
-        page = pages.get(rid)
+        page = view.pages.get(rid)
         if page is None:
-            page = Asset(self.pin(place.render(self.guide, rid, summary)).encode(), "text/html; charset=utf-8")
-            pages[rid] = page
+            page = Asset(self.pin(place.render(view.guide, rid, view.summary)).encode(), "text/html; charset=utf-8")
+            view.pages[rid] = page
         return page
+
+    def refresh(self) -> None:
+        """Serve the snapshot file's guide once it is new and verified. Anything else keeps the guide in use.
+
+        Without --hours-snapshot this does nothing. At most one thread looks, at most every
+        REFRESH_SECONDS, and other requests go on with the guide they have. The new guide,
+        its MCP tools and its pages are built first and swapped in together.
+        """
+        if self.snapshot is None or not self._looking.acquire(blocking=False):
+            return
+        try:
+            now = time.monotonic()
+            if now < self._next_look:
+                return
+            self._next_look = now + REFRESH_SECONDS
+            found = self._read_snapshot()
+            if found is None:
+                return
+            data, guide = found
+            mcp = MCP(guide)
+            view = self._build(data, guide, mcp, hours.local_date())
+            with self._lock:
+                self._data, self.guide, self.mcp, self._view = data, guide, mcp, view
+            sys.stderr.write("hours snapshot %s in use\n" % data.etag.strip('"'))
+        except Exception as exc:  # a missing, damaged or disallowed file never takes the site down
+            sys.stderr.write("hours snapshot not used: %s\n" % type(exc).__name__)
+        finally:
+            self._looking.release()
+
+    def _read_snapshot(self) -> tuple[Asset, Guide] | None:
+        """The verified guide in the snapshot file, or None when the file is the one last looked at.
+
+        Raises when the file is missing, oversized, damaged, differs from the bundled
+        guide in anything but weekly hours and the guide date, or moves the guide date
+        without a real hours change. Each such file is reported
+        once. A file counts as looked at only after its bytes were read, so a read that
+        fails is tried again at the next look.
+        """
+        try:
+            # Never waits on a pipe or device put where the file should be.
+            fd = os.open(self.snapshot, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        except OSError:
+            if self._stamp == "missing":
+                return None
+            self._stamp = "missing"
+            raise
+        try:
+            st = os.fstat(fd)
+            stamp = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+            if stamp == self._stamp:
+                return None
+            if not stat.S_ISREG(st.st_mode) or st.st_size > SNAPSHOT_HEADER + 1 + MAX_GUIDE:
+                self._stamp = stamp  # what it is will not change on a second look
+                raise ValueError("not a snapshot file")
+            with open(fd, "rb", closefd=False) as fh:
+                raw = fh.read(SNAPSHOT_HEADER + 2 + MAX_GUIDE)
+            self._stamp = stamp
+        finally:
+            os.close(fd)
+        body = snapshot_body(raw)
+        bundled, asset, guide = self._bundled
+        if body == asset.body:
+            return asset, guide  # back on the bundled guide, as after a rollback to it
+        data = strict_json(body)
+        changed = hours_changes(bundled, data)
+        # The guide date moves only together with a real hours change. Against the
+        # bundled guide that means some branch's hours differ from it.
+        if not changed and _exact(data.get("updated")) != _exact(bundled.get("updated")):
+            raise ValueError("guide date changed without an hours change")
+        # Against a snapshot already in use it means the hours are not simply the ones
+        # being served under a later day. Other hours, corrected or reverted, are welcome,
+        # and so is a return to an earlier snapshot, whose day is not later.
+        if self._data is not asset:
+            current = json.loads(self._data.body)
+            was, day = current.get("updated"), data.get("updated")
+            if (isinstance(was, str) and isinstance(day, str) and day > was
+                    and _exact(_hours_of(data)) == _exact(_hours_of(current))):
+                raise ValueError("guide date advanced without an hours change")
+        return Asset(body, asset.content_type), Guide(data, self.guide.public_url)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1043,7 +1251,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/search":
             return self.search()
         if path == "/api/guide":
-            return self.send_asset(self.app.today()[1])
+            return self.send_asset(self.app.view().guide_json)
+        if path == "/api/restaurants":
+            return self.send_asset(self.app.view().data)
         if path.startswith("/place/"):
             try:
                 page = self.app.place_page(unquote(path[len("/place/") :]))
@@ -1076,7 +1286,7 @@ class Handler(BaseHTTPRequestHandler):
         query = values[0].strip()
         if len(values) > 1 or len(query) > MAX_QUERY:
             return self.send_json(400, {"error": "Give one q of at most %d characters" % MAX_QUERY})
-        return self.send_json(200, self.app.guide.query_matches(query))
+        return self.send_json(200, self.app.view().guide.query_matches(query))
 
     def _body(self, limit: int, fail) -> bytes | None:
         """The request body, or None after fail(status, message) has answered.
@@ -1151,7 +1361,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeDecodeError, RecursionError):
             return self.send_json(400, rpc_error(None, -32700, "Parse error"))
         try:
-            status, reply = self.app.mcp.handle(msg)
+            status, reply = self.app.view().mcp.handle(msg)
             body = None if reply is None else json.dumps(reply, separators=(",", ":")).encode()
         except Exception as exc:  # never hang up silently
             self.log_message("mcp error %s", type(exc).__name__)
@@ -1189,8 +1399,9 @@ class Server(ThreadingHTTPServer):
             self._slots.release()
 
 
-def make_server(root: str, host: str, port: int, public_url: str, origins: list[str]) -> Server:
-    app = App(root, public_url, origins)
+def make_server(root: str, host: str, port: int, public_url: str, origins: list[str],
+                hours_snapshot: str | None = None) -> Server:
+    app = App(root, public_url, origins, hours_snapshot)
     handler = type("BoundHandler", (Handler,), {"app": app})
     return Server((host, port), handler)
 
@@ -1200,10 +1411,13 @@ def main() -> None:
     parser.add_argument("--root", default=os.path.dirname(os.path.abspath(__file__)))
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--hours-snapshot", metavar="FILE",
+                        help="serve the verified hours snapshot in FILE when it is valid (default: bundled data only)")
     args = parser.parse_args()
     public_url = os.environ.get("PUBLIC_URL", "https://mcallen.garz.ai")
     origins = os.environ.get("ALLOWED_ORIGINS", public_url).split(",")
-    server = make_server(args.root, args.host, args.port, public_url, [o.strip() for o in origins])
+    server = make_server(args.root, args.host, args.port, public_url, [o.strip() for o in origins],
+                         args.hours_snapshot)
     sys.stderr.write("Valley Table listening on %s:%d\n" % (args.host, args.port))
     server.serve_forever()
 
