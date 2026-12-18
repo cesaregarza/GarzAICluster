@@ -388,8 +388,10 @@ class Query:
 
     def dish_hit(self, item: dict, dish_words: list[str]) -> bool:
         if self.methods:
-            # Every requested method is stated for the item, and the food is its main food.
-            return self.methods <= set(item["methods"]) and self.covers(item["head"], dish_words)
+            # Every requested method is stated for the item, and the food is its main food,
+            # or the query is the item's entire title, word for word and in order.
+            return self.methods <= set(item["methods"]) and (
+                self.covers(item["head"], dish_words) or self.tokens == item["toks"])
         return self.covers(item["toks"], dish_words)
 
 

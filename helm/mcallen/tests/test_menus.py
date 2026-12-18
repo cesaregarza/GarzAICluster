@@ -281,6 +281,33 @@ class MenuSearchTest(unittest.TestCase):
             self.assertNotIn("name-fried-wings", ids, q)
             self.assertNotIn("name-grilled-chicken", ids, q)
 
+    def test_exact_full_title_with_a_stated_method(self):
+        guide = server.Guide({"restaurants": [
+            place("dumpling", "Dumpling Den", menus=[group("https://dumpling.example/menu", "restaurant", [
+                ("Fried Pork Dumplings (Pot Sticker) (6 pieces)", 9, ["fried"]),
+                ("Crispy Fried Wings", 9, []),
+                ("Fried Chicken (with wings)", 10, ["fried"]),
+                ("Grilled chicken and fried wings", 12, ["grilled"]),
+            ])]),
+        ]}, ORIGIN)
+
+        def hits(q):
+            return [it["dish"] for _, found in guide.find(q) for it in found]
+
+        title = "Fried Pork Dumplings (Pot Sticker) (6 pieces)"
+        for q in (title, title.lower(), "fried pork dumplings pot sticker 6 pieces"):
+            self.assertEqual(hits(q), [title], q)
+        # Anything short of the entire title, in order, keeps the main-head rule.
+        for q in ("fried pot sticker", "fried pork dumplings pot sticker", "fried 6 pieces",
+                  "pork dumplings pot sticker 6 pieces fried"):
+            self.assertNotIn(title, hits(q), q)
+        self.assertNotIn(title, hits("grilled pork dumplings pot sticker 6 pieces"))
+        # A full title with no stated method never passes a method query.
+        self.assertEqual(hits("crispy fried wings"), [])
+        # Words from a side or second dish never make fried wings.
+        self.assertEqual(hits("fried wings"), [])
+        self.assertEqual(hits("fried chicken wings"), [])
+
     def test_unknown_method_is_never_claimed(self):
         # The dish name says fried but its source states no method.
         self.assertNotIn("crispy", self.ids("fried wings"))
