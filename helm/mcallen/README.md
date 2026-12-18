@@ -33,15 +33,19 @@ app worktree state does not matter. It rejects a short or uppercase SHA, a SHA
 that is not a commit, missing or empty files, symlinks, submodules and
 directories, and any blob whose content does not match its object id. All
 checks pass before anything is written, and `SOURCE` is written last. It never
-deletes files, fetches, or touches Git refs, and it warns about files in
-`site/` or `licenses/` outside the allowlist.
+fetches or touches Git refs, and it warns about files in `site/` or
+`licenses/` outside the allowlist. The only file it ever deletes is a chart
+copy of an optional file that the commit does not have, and never through a
+symlink.
 
 Allowlist
 
-- `site/` app.js, base.css, catalog.py, data.json, favicon.svg,
+- `site/` app.js, base.css, catalog.py, data.json, discovery.py, favicon.svg,
   geist-mono.woff2, geist.woff2, hours.py, index.html, place.css, place.py,
-  server.py, style.css
+  semantic.py, server.py, style.css
 - `licenses/` LICENSE-geist-mono.txt, LICENSE-geist.txt
+- optional `site/menu.idx`, the offline-built semantic index. Copied when the
+  commit has it, removed from the chart when it does not.
 
 Review the resulting diff and commit it with `SOURCE` in the same commit.
 
@@ -53,11 +57,12 @@ helm template mcallen helm/mcallen >/dev/null
 ```
 
 `--check` writes nothing. It exits 1 if `SOURCE` names a different commit, if
-any allowlisted file is missing or differs from the blob at that commit, or if
-an unexpected file sits in `site/` or `licenses/`. Rendering fails if `SOURCE`
-is not exactly one 40 character lowercase SHA and a newline, if any runtime
-file is missing or empty, or if either ConfigMap would pass roughly 1000000
-encoded bytes.
+any allowlisted file is missing or differs from the blob at that commit, if a
+`site/menu.idx` remains that the commit does not have, or if an unexpected file
+sits in `site/` or `licenses/`. Rendering fails if `SOURCE` is not exactly one
+40 character lowercase SHA and a newline, if any runtime file is missing or
+empty, if any ConfigMap would pass roughly 1000000 encoded bytes, if
+`semantic.enabled` is not a boolean, or if it is true without `site/menu.idx`.
 
 On the cluster, the pod template carries the annotation
 `valley-table.garz.ai/source-revision` with the promoted SHA.
@@ -73,6 +78,12 @@ Promote the earlier app commit with the helper, or revert the promotion commit
 in this repository. Either way `SOURCE` and `site/` move together, and the
 checksum annotation rolls the pod on sync.
 
+The helper's allowlist requires files that app commits from before discovery
+and semantic search do not have, so promoting one of those fails its checks.
+To roll back that far, revert the whole mcallen change in this repository
+(chart templates, values, `promote.py`, `site/` and `SOURCE` together) rather
+than promoting the older commit.
+
 ## Deploy
 
 Argo CD application `argocd/applications/mcallen.yaml` syncs this chart into
@@ -82,14 +93,40 @@ UID/GID 65532 with a read-only root filesystem, no capabilities, RuntimeDefault
 seccomp and no service account token. It downloads nothing at start.
 
 The runtime files ship as ConfigMap `binaryData` from an explicit name list in
-`templates/configmap.yaml` (`<release>-app` and `<release>-data`, mounted
+`templates/configmap.yaml` (`<release>-app`, `<release>-data`, and
+`<release>-index` only when `site/menu.idx` is present, projected read-only
 together at `/app`), so file contents never pass through `tpl`. Licenses, the
 helper, tests and this README never reach the pod. The pod template carries a
-checksum of both ConfigMaps, so any promoted change rolls the pod.
+checksum of all of them, so any promoted change rolls the pod.
 
-Both ConfigMaps are annotated `argocd.argoproj.io/sync-options: ServerSideApply=true`
+Every ConfigMap is annotated `argocd.argoproj.io/sync-options: ServerSideApply=true`
 because client-side apply would copy a several-hundred-KB `data.json` into the
 `last-applied-configuration` annotation, which is capped at 256 KiB.
+
+## Live semantic search
+
+`semantic.enabled` in `values.yaml` is `true` by default. Off, the pod has no
+key mount, no key env and needs no Secret. Explore still works with local
+phrase matching and its mood presets, with no live embedding search. On, the
+pod mounts only key
+`api-key` of Secret `mcallen-embeddings` as a read-only file at
+`/var/run/secrets/valley-table/api-key` (mode 0440, group 65532 through
+`fsGroup`) and sets `VALLEY_TABLE_OPENAI_KEY_FILE` to that path. Key material
+never goes in values, annotations, ConfigMaps, the image or logs.
+
+Because it is on by default, a sync needs both of these in place first.
+
+1. Secret `mcallen-embeddings` (key `api-key`) in `garz-ai`, provisioned
+   through its own SOPS release (`secrets/garz-ai/mcallen-embeddings.enc.yaml`).
+   This chart does not create or read it. Without it the new pod does not
+   start, and the old one keeps serving.
+2. A promoted app commit that includes `site/menu.idx`. Rendering fails while
+   `semantic.enabled` is true and the index is missing.
+
+To turn live search off, set `semantic.enabled: false`. That removes the mount
+and env, and the app falls back to local phrases and presets. The Secret can be
+removed afterwards in its own release. To go back to the chart from before
+discovery, see Rollback.
 
 ## Run locally
 

@@ -1,3 +1,7 @@
+{{- /* configmap.yaml validates semantic.enabled and fails when it is on without menu.idx. */ -}}
+{{- $semantic := .Values.semantic.enabled -}}
+{{- $index := .Files.Get "site/menu.idx" -}}
+{{- $keyDir := "/var/run/secrets/valley-table" -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,7 +19,7 @@ spec:
       labels:
         {{- include "mcallen.selectorLabels" . | nindent 8 }}
       annotations:
-        # Covers every runtime file and data.json, so any change rolls the pod.
+        # Covers every runtime file, data.json and menu.idx, so any change rolls the pod.
         checksum/site: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
         # App commit the runtime files were promoted from, read from SOURCE.
         valley-table.garz.ai/source-revision: {{ include "mcallen.sourceRevision" . | quote }}
@@ -26,6 +30,10 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        {{- if $semantic }}
+        # Gives the mounted key file group 65532 so mode 0440 is readable.
+        fsGroup: 65532
+        {{- end }}
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -48,6 +56,11 @@ spec:
               value: {{ .Values.site.publicUrl | quote }}
             - name: ALLOWED_ORIGINS
               value: {{ .Values.site.allowedOrigins | quote }}
+            {{- if $semantic }}
+            # A file path only. The key itself never appears in env, values or config.
+            - name: VALLEY_TABLE_OPENAI_KEY_FILE
+              value: {{ printf "%s/api-key" $keyDir | quote }}
+            {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.targetPort }}
@@ -75,6 +88,11 @@ spec:
             - name: site
               mountPath: /app
               readOnly: true
+            {{- if $semantic }}
+            - name: embeddings-key
+              mountPath: {{ $keyDir }}
+              readOnly: true
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       volumes:
@@ -86,3 +104,16 @@ spec:
                   name: {{ include "mcallen.fullname" . }}-app
               - configMap:
                   name: {{ include "mcallen.fullname" . }}-data
+              {{- if $index }}
+              - configMap:
+                  name: {{ include "mcallen.fullname" . }}-index
+              {{- end }}
+        {{- if $semantic }}
+        - name: embeddings-key
+          secret:
+            secretName: mcallen-embeddings
+            defaultMode: 0440
+            items:
+              - key: api-key
+                path: api-key
+        {{- end }}

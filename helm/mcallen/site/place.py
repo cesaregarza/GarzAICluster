@@ -8,6 +8,7 @@ Standard library only. Nothing here imports the server.
 from __future__ import annotations
 
 import functools
+import hashlib
 import math
 import re
 import unicodedata
@@ -56,7 +57,7 @@ PLATFORMS = (
     "toast.app", "toasttab.com", "tripadvisor.com", "twitter.com", "ubereats.com", "wixsite.com",
     "x.com", "yellowpages.com", "yelp.com", "zmenu.com",
 )
-# A checked menu list longer than this shows its first rows and folds the rest.
+# A sample list longer than this shows its first rows and folds the rest. Checked lists never fold.
 SHOW_ROWS = 10
 FOLD_AFTER = 12
 RELATED = 3
@@ -146,6 +147,12 @@ def platform(name: str) -> bool:
 def group_key(row: dict) -> str:
     brand = text(row.get("brand"))
     return "b:" + brand if brand else "i:" + str(row.get("id"))
+
+
+def item_anchor(source: str, channel: str | None, dish: str) -> str:
+    """The stable id of one checked menu row, shared with search results."""
+    key = "%s\n%s\n%s" % (source, channel or "", dish.strip())
+    return "dish-" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
 
 
 def place_href(rid: str) -> str:
@@ -303,7 +310,7 @@ def note(activity: str) -> str:
     )
 
 
-def hero(r: dict, name: str, city: str, street: str, activity: str, buttons: list) -> str:
+def hero(r: dict, name: str, city: str, street: str, activity: str, buttons: list, items: int) -> str:
     cuisine, food = text(r.get("cuisine")), text(r.get("food"))
     address = ", ".join(p for p in (street, city + ", TX" if city else "") if p)
     out = ['<div class="wrap hero">\n']
@@ -319,7 +326,10 @@ def hero(r: dict, name: str, city: str, street: str, activity: str, buttons: lis
     for i, (url, label) in enumerate(buttons):
         out.append('<a class="btn%s" href="%s" rel="noopener noreferrer">%s</a>'
                    % (" btn-primary" if i == 0 else "", esc(url), esc(label)))
-    out.append("</div>\n</div>\n")
+    out.append("</div>\n")
+    if items:
+        out.append('<a class="jump" href="#h-menus">See %s</a>\n' % esc(count(items, "checked menu item")))
+    out.append("</div>\n")
     return "".join(out)
 
 
@@ -382,12 +392,36 @@ def price_section(r: dict, summary: dict, checked: list[dict]) -> str:
     return "".join(out)
 
 
-def item_row(it: dict) -> str:
+def item_row(it: dict, anchor: str = "", source: str = "", about: str = "") -> str:
+    """One item. A checked row also gets its anchor, a line naming its source and a link there."""
     tags = "".join('<span class="tag">%s</span>' % esc(m.capitalize()) for m in it.get("methods") or ())
     price = it["price"]
     cell = esc(cents(price)) if price is not None else '<span class="none">not listed</span>'
-    return '<tr><th scope="row">%s%s</th><td>%s</td></tr>' % (
-        esc(it["dish"]), ' <span class="tags">%s</span>' % tags if tags else "", cell)
+    meta = link = ""
+    if source:
+        meta = '<span class="row-meta" aria-hidden="true">%s</span>' % esc(about)
+        link = ('<td class="src"><a href="%s" rel="noopener noreferrer">Source'
+                '<span class="vh"> for %s: %s</span></a></td>') % (esc(source), esc(it["dish"]), esc(about))
+    return '<tr%s><th scope="row">%s%s%s</th><td>%s</td>%s</tr>' % (
+        ' id="%s"' % anchor if anchor else "", esc(it["dish"]),
+        ' <span class="tags">%s</span>' % tags if tags else "", meta, cell, link)
+
+
+def checked_table(g: dict, used: set) -> str:
+    """Every row of one checked source, none folded, each with its anchor and source link.
+
+    A repeat of the same dish from the same source and channel keeps its row but not the id.
+    """
+    name = host(g["source"])
+    about = " · ".join(p for p in (name, CHANNEL.get(g["channel"] or "", ""),
+                                   "Checked " + when(g["checked"]) if g["checked"] else "") if p)
+    rows = []
+    for it in g["items"]:
+        anchor = item_anchor(g["source"], g["channel"], it["dish"])
+        rows.append(item_row(it, "" if anchor in used else anchor, g["source"], about))
+        used.add(anchor)
+    return '<table class="items checked"><caption class="vh">%s</caption><tbody>%s</tbody></table>\n' % (
+        esc("Items listed by " + name), "".join(rows))
 
 
 def item_rows(items: list[dict], caption: str) -> str:
@@ -420,6 +454,7 @@ def menus_section(checked: list[dict], sibling: dict | None) -> str:
     out.append('<p class="fine">%s from %s. Each list shows what that source had on the day it was checked and may be partial. '
                "Cooking methods appear only where the source states them.</p>\n"
                % (esc(count(total, "item")), esc(count(len(checked), "checked source"))))
+    used: set = set()
     for g in checked:
         name = host(g["source"])
         meta = [CHANNEL.get(g["channel"] or "", ""), "Checked " + when(g["checked"]) if g["checked"] else ""]
@@ -429,7 +464,7 @@ def menus_section(checked: list[dict], sibling: dict | None) -> str:
         if g["channel"] == "delivery":
             out.append('<p class="fine-sm">Delivery app prices often run higher than ordering at the counter.</p>\n')
         if g["items"]:
-            out.append(item_rows(g["items"], "Items listed by " + name))
+            out.append(checked_table(g, used))
         else:
             out.append('<p class="fine-sm">No items recorded from this source.</p>\n')
         out.append("</div>\n")
@@ -695,7 +730,7 @@ def render(guide, rid: str, summary: dict) -> str:
         head(title, description, guide.page_url(rid)),
         header(city, name),
         '<main id="main" class="place">\n',
-        hero(r, name, city, street, activity, buttons),
+        hero(r, name, city, street, activity, buttons, sum(len(g["items"]) for g in checked)),
         '<div class="wrap body"><div class="cols">\n<div class="col-main">\n',
         price_section(r, summary, checked),
         menus_section(checked, sibling),

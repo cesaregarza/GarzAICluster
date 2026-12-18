@@ -29,6 +29,21 @@
     delivery: "Delivery app",
     listing: "Public listing",
   };
+  const ANCHOR = /^dish-[0-9a-f]{16}$/;
+  const PICKS = 12; // most suggestions per Explore list
+  const VIBES = { comfort: "Comfort food", share: "For sharing", sweet: "Sweet tooth", date: "Date night", brunch: "Brunch" };
+  // Live ranking problems the server reports: [note when related dishes still came back from the
+  // guide's own words, note when none did]. Any dishes sent stay shown alongside the note.
+  const EXPLORE_NOTE = {
+    unavailable: [
+      "Live ranking is unavailable right now, so related suggestions match words in this guide only.",
+      "Related suggestions are unavailable right now. Moods and the main search still work.",
+    ],
+    limited: [
+      "Live ranking has reached its limit for now, so related suggestions match words in this guide only.",
+      "Live ranking has reached its limit for now. Try again later, or pick a mood.",
+    ],
+  };
 
   const $ = (id) => document.getElementById(id);
   const ui = {
@@ -37,13 +52,16 @@
     cityList: $("city-list"), cityMore: $("city-more"), cuisineList: $("cuisine-list"), cuisineMore: $("cuisine-more"),
     section: $("results-section"), count: $("list-title"), active: $("active"), activeList: $("active-list"), clear: $("clear"),
     list: $("list"), notice: $("notice"), noticeText: $("notice-text"), noticeAction: $("notice-action"),
-    paging: $("paging"), more: $("more"), position: $("position"),
+    paging: $("paging"), more: $("more"), position: $("position"), menus: $("menus"),
+    exploreOpen: $("explore-open"), explore: $("explore"), exploreClose: $("explore-close"), eForm: $("explore-form"),
+    eq: $("explore-q"), ePrivacy: $("explore-privacy"), eLocal: $("explore-local"), moods: $("moods"),
+    eStatus: $("explore-status"), eResults: $("explore-results"),
   };
 
   // ---- state ---------------------------------------------------------------
 
   let guide = null; // { records, byKey, cities, cuisines, bands, unit }
-  const state = { q: "", city: "", cuisine: "", band: "", sort: "" };
+  const state = { q: "", city: "", cuisine: "", band: "", sort: "", menus: "" };
   let shown = PAGE;
   let openKeys = new Set(); // branch lists the reader has expanded
   const expanded = { city: false, cuisine: false }; // sidebar "more" lists
@@ -52,6 +70,7 @@
   const searches = new Map(); // query -> { ids: Set, matches: Map }
   let inflight = null; // { q, ctrl }
   let failed = ""; // query whose last request failed
+  let exploreJob = null; // { ctrl } for the one Explore request that may render
 
   // ---- helpers -------------------------------------------------------------
 
@@ -63,7 +82,8 @@
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const int = (n) => n.toLocaleString("en-US");
   const plural = (n, word) => `${int(n)} ${word}${n === 1 ? "" : "s"}`;
-  const money = (v) => "$" + (Number.isInteger(v) ? String(v) : v.toFixed(2));
+  const money = (v) => "$" + v.toFixed(2); // a single item keeps its cents
+  const dishes = (n) => `${int(n)} ${n === 1 ? "dish" : "dishes"}`;
   const dollars = (v) => "$" + int(Math.round(v));
   const placeUrl = (id) => "/place/" + encodeURIComponent(id);
   const byText = (a, b) => a.localeCompare(b, "en", { sensitivity: "base" });
@@ -72,6 +92,41 @@
     if (price === null) return NO_PRICE;
     const i = LIMITS.findIndex((limit) => price < limit);
     return i === -1 ? LIMITS.length : i;
+  }
+
+  // The same test the place page applies: a plain https link with a host and no credentials.
+  function safeSource(v) {
+    if (typeof v !== "string" || !v || v.length > 2048 || /[\s\\\x00-\x1f\x7f]/.test(v)) return null;
+    const authority = /^https:\/\/([^/?#]*)/i.exec(v);
+    if (!authority || authority[1].includes("@")) return null;
+    try {
+      const u = new URL(v);
+      return u.protocol === "https:" && u.hostname && !u.username && !u.password ? u : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // One menu item from the server, kept only as data. An earlier sample keeps no source. Any other
+  // item counts as checked only with a valid anchor and a safe source, the two things its row on the
+  // place page needs; without them it is dropped, so it never links out or passes a checked filter.
+  function readItem(m) {
+    if (!m || !str(m.dish)) return null;
+    const sample = m.kind === "sample";
+    const src = !sample && m.kind === "menu" && typeof m.anchor === "string" && ANCHOR.test(m.anchor)
+      ? safeSource(m.source) : null;
+    if (!sample && !src) return null;
+    return {
+      dish: str(m.dish),
+      price: num(m.price) !== null && m.price >= 0 ? m.price : null,
+      methods: methods(m.methods),
+      channel: channel(m.channel),
+      sample,
+      checked: sample ? "" : day(m.checked),
+      source: src ? src.href : "",
+      host: src ? src.hostname.replace(/^www\./, "") : "",
+      anchor: src ? m.anchor : "",
+    };
   }
 
   function fmtDate(d) {
@@ -117,6 +172,7 @@
       activity: Object.hasOwn(NOTES, r.activity) ? r.activity : r.activity === "recent" ? "recent" : "unknown",
       facets: Array.isArray(r.facets) ? r.facets.filter((f) => typeof f === "string" && f) : [],
       listed: str(r.listed),
+      menus: Number.isInteger(r.menuCount) && r.menuCount > 0 ? r.menuCount : 0,
     };
     it.band = band(it.price);
     it.key = it.brand ? "b:" + it.brand : "i:" + it.id;
@@ -150,6 +206,9 @@
     return {
       records,
       byKey,
+      byId: new Map(records.map((it) => [it.id, it])),
+      menus: records.some((it) => it.menus > 0),
+      explore: data.explore === true,
       bands,
       median: num(data.median),
       updated: day(data.updated),
@@ -170,11 +229,12 @@
     state.cuisine = has(guide.cuisines, p.get("cuisine")) ? p.get("cuisine") : "";
     state.band = /^[0-4]$/.test(p.get("band") || "") ? p.get("band") : "";
     state.sort = ["price", "name"].includes(p.get("sort")) ? p.get("sort") : "";
+    state.menus = guide.menus && p.get("menus") === "1" ? "1" : "";
   }
 
   function urlFor(s) {
     const p = new URLSearchParams();
-    for (const k of ["q", "city", "cuisine", "band", "sort"]) if (s[k]) p.set(k, s[k]);
+    for (const k of ["q", "city", "cuisine", "band", "sort", "menus"]) if (s[k]) p.set(k, s[k]);
     const qs = p.toString();
     return "/" + (qs ? "?" + qs : "");
   }
@@ -188,7 +248,7 @@
     history.replaceState({ shown, open: [...openKeys], scroll: window.scrollY, focus: focus || null }, "", location.href);
   }
 
-  const isFiltered = () => Boolean(state.q || state.city || state.cuisine || state.band);
+  const isFiltered = () => Boolean(state.q || state.city || state.cuisine || state.band || state.menus);
 
   // ---- search --------------------------------------------------------------
 
@@ -198,15 +258,7 @@
     const raw = data.matches && typeof data.matches === "object" ? data.matches : {};
     for (const [id, hit] of Object.entries(raw)) {
       if (!hit || !Array.isArray(hit.items)) continue;
-      const items = hit.items
-        .filter((m) => m && str(m.dish))
-        .map((m) => ({
-          dish: str(m.dish),
-          price: num(m.price) !== null && m.price >= 0 ? m.price : null,
-          methods: methods(m.methods),
-          channel: channel(m.channel),
-          sample: m.kind === "sample",
-        }));
+      const items = hit.items.map(readItem).filter(Boolean);
       const count = Number.isInteger(hit.count) && hit.count >= items.length ? hit.count : items.length;
       if (items.length) matches.set(id, { count, items });
     }
@@ -252,6 +304,10 @@
     name: (a, b) => byText(a.brand || a.name, b.brand || b.name) || a.index - b.index,
   };
 
+  // A real hit is a checked item with its place-page anchor, never an earlier sample.
+  const isChecked = (m) => Boolean(m.anchor);
+  const checkedHit = (found, id) => Boolean(found.matches.get(id)?.items.some(isChecked));
+
   function locate(found) {
     const b = state.band === "" ? -1 : Number(state.band);
     return guide.records
@@ -259,7 +315,8 @@
         (!found || found.ids.has(it.id)) &&
         (!state.city || it.city === state.city) &&
         (!state.cuisine || it.facets.includes(state.cuisine)) &&
-        (b < 0 || it.band === b))
+        (b < 0 || it.band === b) &&
+        (!state.menus || (it.menus > 0 && (!found || checkedHit(found, it.id)))))
       .sort(SORTS[state.sort]);
   }
 
@@ -327,18 +384,36 @@
       el("div", { class: "col-price" }, priceTag(it)));
   }
 
-  // Menu items that matched the query, each with its own item price, stated methods and source kind.
-  function matchList(hit) {
-    const more = hit.count - hit.items.length;
+  // The proof for one menu item, shared by list rows and Explore: the dish, linked to its line on
+  // the place page, then item price, stated methods, source kind, check date and the source itself.
+  function proof(id, m) {
+    return [
+      m.anchor
+        ? el("a", { class: "match-dish", href: placeUrl(id) + "#" + m.anchor, "data-id": id }, m.dish)
+        : el("span", { class: "match-dish" }, m.dish),
+      el("span", { class: "match-facts" },
+        [m.price !== null ? money(m.price) : "price unknown", cap(m.methods.join(" and ")),
+          m.sample ? "Earlier sample" : CHANNEL[m.channel], m.checked && "Checked " + fmtDate(m.checked)]
+          .filter(Boolean).map((t) => el("span", null, t)),
+        m.source && el("a", { class: "source", href: m.source, rel: "noopener noreferrer" },
+          el("span", { class: "vh" }, "Source "), m.host)),
+    ];
+  }
+
+  // A small link to the checked menus on a place page, outside every other link.
+  const menuLink = (it, text) => it.menus > 0 &&
+    el("a", { class: "menu-link", href: placeUrl(it.id) + "#h-menus", "data-id": it.id }, text || plural(it.menus, "checked menu item"));
+
+  // Menu items that matched the query. With Checked menus on, earlier samples drop out, and so do
+  // the counts: the server's count mixes in samples, so it cannot say how many checked items match.
+  function matchList(hit, rep) {
+    const items = state.menus ? hit.items.filter(isChecked) : hit.items;
+    const more = state.menus ? 0 : hit.count - items.length;
+    const label = state.menus ? "Matching checked menu items" : plural(hit.count, "matching menu item");
     return el("div", { class: "extra-block" },
-      el("p", { class: "extra-label" }, plural(hit.count, "matching menu item")),
+      el("div", { class: "extra-head" }, el("p", { class: "extra-label" }, label), menuLink(rep)),
       el("ul", { class: "matches" },
-        hit.items.map((m) => el("li", null,
-          el("span", { class: "match-dish" }, m.dish),
-          el("span", { class: "match-facts" },
-            [m.price !== null ? money(m.price) : "price unknown", cap(m.methods.join(" and ")),
-              m.sample ? "Earlier sample" : CHANNEL[m.channel]]
-              .filter(Boolean).map((t) => el("span", null, t)))))),
+        items.map((m) => el("li", { class: m.sample ? "is-sample" : null }, proof(rep.id, m)))),
       more > 0 && el("p", { class: "extra-more" }, plural(more, "more matching item")));
   }
 
@@ -351,8 +426,9 @@
         return el("li", null,
           el("a", { class: "branch-link", href: placeUrl(b.id), "data-id": b.id }, [b.street, b.city].filter(Boolean).join(", ") || b.name),
           el("span", { class: "branch-facts" },
-            [b.price !== null ? dollars(b.price) : "no price", hit && plural(hit.count, "matching item"), b === rep && "Shown above"]
-              .filter(Boolean).map((t) => el("span", null, t))));
+            [b.price !== null ? dollars(b.price) : "no price", hit && !state.menus && plural(hit.count, "matching item"), b === rep && "Shown above"]
+              .filter(Boolean).map((t) => el("span", null, t)),
+            menuLink(b, plural(b.menus, "checked item"))));
       })));
   }
 
@@ -363,14 +439,17 @@
     const total = guide.byKey.get(rep.key).length;
     const name = members.length > 1 ? rep.brand : rep.name;
     const hit = hitOf(rep);
+    const showHit = Boolean(hit) && (!state.menus || checkedHit(found, rep.id));
     const extras = [
-      hit && matchList(hit),
+      showHit ? matchList(hit, rep) : rep.menus > 0 && el("p", { class: "extra-block" }, menuLink(rep)),
       members.length > 1 && branchList(members, rep, total, found),
       members.length === 1 && total > 1 && el("p", { class: "extra-block extra-label" }, `1 of ${int(total)} locations matches`),
     ].filter(Boolean);
+    // A row whose only extra is its menu link stays slim.
+    const slim = !showHit && extras.length === 1 && rep.menus > 0;
     return el("li", { class: "entry", "data-key": rep.key },
       wide ? tableRow(rep, name) : card(rep, name),
-      extras.length > 0 && el("div", { class: "extra" }, extras));
+      extras.length > 0 && el("div", { class: slim ? "extra slim" : "extra" }, extras));
   }
 
   // ---- chart and filters ---------------------------------------------------
@@ -418,6 +497,7 @@
     ui.cuisine.value = state.cuisine;
     ui.sort.value = state.sort;
     for (const b of ui.bands.children) b.setAttribute("aria-pressed", String(b.dataset.band === state.band));
+    ui.menus.setAttribute("aria-pressed", String(Boolean(state.menus)));
     facetRows("city", guide.cities, "All cities");
     facetRows("cuisine", guide.cuisines, "All cuisines");
     const chips = [
@@ -425,6 +505,7 @@
       state.band && ["band", BANDS[Number(state.band)][1]],
       state.city && ["city", state.city],
       state.cuisine && ["cuisine", state.cuisine],
+      state.menus && ["menus", "Checked menus"],
     ].filter(Boolean);
     ui.activeList.replaceChildren(...chips.map(([k, label]) => el("li", null,
       el("button", { type: "button", class: "active-chip", "data-clear": k, "aria-label": "Remove " + label },
@@ -480,6 +561,7 @@
     ui.list.replaceChildren(...visible.map((g) => entry(g, found, wide)));
     ui.count.textContent = plural(groups.length, guide.grouped ? "restaurant" : "place");
     if (groups.length) ui.notice.hidden = true;
+    else if (state.menus) showNotice(q ? "No checked menu items match this search and these filters." : "No places with checked menus match these filters.", "clear", "Clear filters");
     else showNotice(q ? "No places match this search and these filters." : "No places match these filters.", "clear", "Clear filters");
     ui.paging.hidden = !groups.length;
     ui.more.hidden = visible.length >= groups.length;
@@ -519,7 +601,7 @@
   const plainClick = (e) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 
   function clearAll() {
-    Object.assign(state, { q: "", city: "", cuisine: "", band: "" });
+    Object.assign(state, { q: "", city: "", cuisine: "", band: "", menus: "" });
     ui.q.value = "";
     changed();
     ui.q.focus();
@@ -554,6 +636,10 @@
         changed();
       });
     }
+    ui.menus.addEventListener("click", () => {
+      state.menus = state.menus ? "" : "1";
+      changed();
+    });
     ui.bands.addEventListener("click", (e) => {
       const b = e.target.closest("button[data-band]");
       if (!b) return;
@@ -659,6 +745,128 @@
     }
   }
 
+  // ---- explore -------------------------------------------------------------
+  // A separate dialog over all checked menus, apart from the page filters. Nothing is sent until the
+  // reader submits a phrase or picks a mood, and a phrase never reaches the URL.
+
+  // Known places only, checked items only, one per restaurant across both lists.
+  function readPicks(list, seen) {
+    const out = [];
+    for (const p of Array.isArray(list) ? list : []) {
+      const it = p && typeof p.id === "string" ? guide.byId.get(p.id) : null;
+      const m = it && p.item && p.item.kind === "menu" ? readItem(p.item) : null;
+      if (!m || seen.has(it.key) || out.length >= PICKS) continue;
+      seen.add(it.key);
+      out.push({ it, m });
+    }
+    return out;
+  }
+
+  function pickList(title, picks) {
+    return el("section", { class: "picks" },
+      el("h3", { class: "label" }, title),
+      el("ol", { class: "pick-list" }, picks.map(({ it, m }) => el("li", { class: "pick" },
+        el("a", { class: "pick-name", href: placeUrl(it.id) }, it.name),
+        el("span", { class: "pick-where" }, [it.street, it.city].filter(Boolean).join(", ")),
+        el("div", { class: "pick-item" }, proof(it.id, m))))));
+  }
+
+  function stopExplore() {
+    if (exploreJob) exploreJob.ctrl.abort();
+    exploreJob = null;
+    ui.eResults.removeAttribute("aria-busy");
+  }
+
+  const kept = () => (ui.eResults.childElementCount ? " Earlier suggestions stay below." : "");
+
+  function runExplore(body, label) {
+    stopExplore();
+    const job = { ctrl: new AbortController() };
+    exploreJob = job;
+    // Earlier suggestions stay until a reply replaces them, so a failed request never blanks them.
+    ui.eResults.setAttribute("aria-busy", "true");
+    ui.eStatus.textContent = "Looking through checked menus…";
+    fetch("/api/explore", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(body),
+      signal: job.ctrl.signal,
+    })
+      .then((res) => {
+        if (res.status === 429) return { status: "limited" };
+        if (res.status === 503) return { status: "unavailable" };
+        if (!res.ok) throw new Error(String(res.status));
+        return res.json();
+      })
+      .then((data) => {
+        if (exploreJob !== job) return;
+        const seen = new Set();
+        const direct = readPicks(data && data.direct, seen);
+        const related = readPicks(data && data.related, seen);
+        const n = direct.length + related.length;
+        const status = data && typeof data.status === "string" ? data.status : "";
+        const notes = Object.hasOwn(EXPLORE_NOTE, status) ? EXPLORE_NOTE[status] : null;
+        const problem = notes ? notes[related.length ? 0 : 1] : "";
+        if (problem && !n) {
+          ui.eStatus.textContent = problem + kept();
+          return;
+        }
+        const found = n ? `${dishes(n)} for ${label}.` : `No checked dishes fit ${label}. Try other words, a mood or the main search.`;
+        const how = problem || (status === "local" && "query" in body ? "Matched by words in this guide only." : "");
+        ui.eStatus.textContent = how ? `${found} ${how}` : found;
+        ui.eResults.replaceChildren(...[
+          direct.length > 0 && pickList("Direct matches", direct),
+          related.length > 0 && pickList("Related suggestions", related),
+        ].filter(Boolean));
+      })
+      .catch(() => {
+        if (exploreJob === job) ui.eStatus.textContent = "Explore could not load. Try again." + kept();
+      })
+      .finally(() => {
+        if (exploreJob === job) stopExplore();
+      });
+  }
+
+  function wireExplore() {
+    // Phrases always work. Only a guide that says live search is on lets one reach OpenAI; otherwise
+    // the request says so and the server answers from this guide's menus alone.
+    const live = guide.explore === true;
+    ui.ePrivacy.hidden = !live;
+    ui.eLocal.hidden = live;
+    ui.eq.setAttribute("aria-describedby", `explore-examples ${live ? "explore-privacy" : "explore-local"} explore-caveat`);
+    ui.exploreOpen.addEventListener("click", () => {
+      ui.explore.showModal();
+      ui.eq.focus();
+    });
+    ui.exploreClose.addEventListener("click", () => ui.explore.close());
+    // A click on the backdrop lands on the dialog itself, outside its inner box.
+    ui.explore.addEventListener("click", (e) => {
+      if (e.target === ui.explore) ui.explore.close();
+    });
+    // Closing drops any pending reply and the shown results, so a reopened dialog starts clean.
+    ui.explore.addEventListener("close", () => {
+      stopExplore();
+      ui.eStatus.textContent = "";
+      ui.eResults.replaceChildren();
+      ui.exploreOpen.focus();
+    });
+    ui.eForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = ui.eq.value.trim();
+      if (!q || q.length > MAX_Q) {
+        ui.eStatus.textContent = "Describe a craving in up to 120 characters." + kept();
+        ui.eq.focus();
+        return;
+      }
+      runExplore(live ? { query: q } : { local: true, query: q }, `“${q}”`);
+    });
+    ui.moods.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-vibe]");
+      if (b && Object.hasOwn(VIBES, b.dataset.vibe)) runExplore({ vibe: b.dataset.vibe }, VIBES[b.dataset.vibe]);
+    });
+    ui.exploreOpen.disabled = false;
+  }
+
   // ---- start ---------------------------------------------------------------
 
   let loading = false;
@@ -694,8 +902,10 @@
     restore = st;
     writeUrl();
     wire();
+    wireExplore();
     // The page ships these disabled, so nothing typed or picked before the guide loads is lost.
     for (const k of ["q", "city", "cuisine", "sort"]) ui[k].disabled = false;
+    ui.menus.hidden = !guide.menus;
     render();
   }
 
