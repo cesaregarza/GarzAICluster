@@ -3,7 +3,10 @@
 // textContent or setAttribute. Place links are /place/ID, built with encodeURIComponent.
 // The list rules and every count come from /list.js, which loads first.
 (() => {
-  const { restaurants, matching, countChoice, moodKept, tierOf, tiers, suggest } = globalThis.ValleyList;
+  const {
+    restaurants, matching, countChoice, moodKept, tierOf, tiers, suggest,
+    isChecked, checkedHit, searchPool, searchRank, similarMatches, searchHint,
+  } = globalThis.ValleyList;
   const PAGE = { phone: 10, wide: 20 }; // rows added per step of the list
   const MAX_Q = 120;
   const SEARCH_CACHE = 40;
@@ -30,7 +33,7 @@
   const PICKS = 12; // most dishes a mood or a similar-dishes answer shows
   const VIBES = { comfort: "Comfort food", share: "For sharing", sweet: "Sweet tooth", date: "Date night", brunch: "Brunch" };
   const FALLBACK_MOODS = ["comfort", "share", "sweet"]; // offered when similar dishes come back empty
-  const SORT_LABEL = { browse: "Most details first", query: "Menu matches first" };
+  const SORT_LABEL = { browse: "Most details first", query: "Menu matches first", exact: "Exact names first" };
 
   const $ = (id) => document.getElementById(id);
   const ui = {
@@ -39,7 +42,7 @@
     chips: $("chips"), chipPrice: $("chip-price-text"), chipMenus: $("chip-menus"), moodBar: $("mood-bar"),
     section: $("results-section"), count: $("list-title"), sub: $("list-sub"), tools: $("list-tools"),
     position: $("position"), sort: $("sort"), listHead: $("list-head"), list: $("list"),
-    notice: $("notice"), noticeText: $("notice-text"), noticeAction: $("notice-action"),
+    notice: $("notice"), noticeText: $("notice-text"), noticeAction: $("notice-action"), help: $("search-help"),
     paging: $("paging"), shown: $("shown"), more: $("more"), narrowOpen: $("narrow-open"),
     widen: $("widen"), widenList: $("widen-list"),
     similar: $("similar"), similarTitle: $("similar-title"), similarText: $("similar-text"), similarAsk: $("similar-ask"),
@@ -59,8 +62,9 @@
   let shown = PAGE.phone;
   let openKeys = new Set(); // branch lists the reader has expanded
   let restore = null; // scroll and focus to apply after the first settled render
+  let beforeNarrow = null; // picks and position to restore if the sheet is dismissed
   let timer = 0; // pending search-box filter
-  const searches = new Map(); // query -> { ids: Set, matches: Map }
+  const searches = new Map(); // query -> { ids, places, exact, matches }
   let inflight = null; // { q, ctrl }
   let failed = ""; // query whose last request failed
   const foodView = { group: "", typed: "" }; // what the food selector shows
@@ -241,6 +245,7 @@
       menus: records.some((it) => it.menus > 0),
       live: data.explore === true, // similar dishes may send a phrase to the embedding service
       updated: day(data.updated),
+      limits,
       tiers: tiers(limits),
       tree,
       labels,
@@ -289,11 +294,39 @@
     const url = urlFor(state, view) + location.hash;
     if (url === location.pathname + location.search + location.hash) return;
     if (enter) history.pushState(null, "", url);
-    else history.replaceState(history.state, "", url);
+    else history.replaceState(null, "", url);
   }
 
   function saveView(focus) {
-    history.replaceState({ shown, open: [...openKeys], scroll: window.scrollY, focus: focus || null }, "", location.href);
+    const saved = { shown, open: [...openKeys], scroll: window.scrollY, focus: focus || null };
+    // Back from a related dish needs the original suggestions. Never repeat
+    // an opt-in request. Save only the menu items needed to rebuild this list.
+    const answer = focus?.similar && asked.get(similarKey());
+    if (answer?.picks) {
+      saved.related = {
+        q: state.q, status: answer.status, direct: answer.direct,
+        items: answer.picks.map(({ it, m }) => ({ id: it.id, item: { ...m, kind: "menu" } })),
+      };
+    }
+    history.replaceState(saved, "", location.href);
+  }
+
+  function restoreView() {
+    if (!restore || ui.list.inert || (failed && failed === state.q)) return;
+    const { scroll, focus } = restore;
+    restore = null;
+    if (typeof scroll === "number") window.scrollTo({ top: scroll, behavior: "instant" });
+    else if (location.hash.length > 1) document.querySelector(":target")?.scrollIntoView();
+    if (!focus) return;
+    const list = focus.similar ? ui.similarList : ui.list;
+    const link = [...list.querySelectorAll("a[data-id]")].find((a) =>
+      typeof focus === "string" ? a.dataset.id === focus :
+        a.getAttribute("href") === focus.href && a.classList.contains("branch-link") === focus.branch);
+    if (link) {
+      link.focus({ preventScroll: true });
+      const rect = link.getBoundingClientRect();
+      if (rect.bottom < 0 || rect.top > innerHeight) link.scrollIntoView({ block: "center" });
+    }
   }
 
   const picked = () => Boolean(state.food.size || state.price.size || state.menus);
@@ -302,6 +335,10 @@
 
   function readSearch(data) {
     if (!data || !Array.isArray(data.ids)) throw new Error("bad search reply");
+    const ids = new Set(data.ids.filter((id) => typeof id === "string"));
+    const subset = (list) => new Set(Array.isArray(list) ? list.filter((id) => ids.has(id)) : []);
+    const places = subset(data.places);
+    const exact = subset(data.exact);
     const matches = new Map();
     const raw = data.matches && typeof data.matches === "object" ? data.matches : {};
     for (const [id, hit] of Object.entries(raw)) {
@@ -310,7 +347,7 @@
       const count = Number.isInteger(hit.count) && hit.count >= items.length ? hit.count : items.length;
       if (items.length) matches.set(id, { count, items });
     }
-    return { ids: new Set(data.ids.filter((id) => typeof id === "string")), matches };
+    return { ids, places, exact, matches };
   }
 
   function search(q) {
@@ -346,18 +383,7 @@
 
   // ---- picks, counts and groups --------------------------------------------
 
-  // A real hit is a checked item with its place-page anchor, never an earlier sample.
-  const isChecked = (m) => Boolean(m.anchor);
-  const checkedHit = (found, id) => Boolean(found.matches.get(id)?.items.some(isChecked));
-
-  // The locations the picks choose from, shaped for /list.js. While browsing, a location counts as
-  // having a checked menu when it has any checked item. Under a search it counts only when one of
-  // its checked items matches, so the menu pick never keeps a place for an unrelated menu.
-  function poolFor(found) {
-    return guide.records
-      .filter((it) => !found || found.ids.has(it.id))
-      .map((it) => ({ it, key: it.key, kinds: it.kinds, tier: it.tier, checked: found ? checkedHit(found, it.id) : it.menus > 0 }));
-  }
+  const poolFor = (found) => searchPool(guide.records, found);
 
   const total = (picks) => restaurants(matching(pool, picks || state));
   const foodText = () => (state.food.size ? either([...state.food].map((id) => guide.labels.get(id))) : "Any food");
@@ -378,11 +404,10 @@
     name: (a, b) => byText(a.brand || a.name, b.brand || b.name) || a.index - b.index,
   };
 
-  // The list in order. With no sort picked, a search puts places with a matching checked item first
-  // and browsing keeps the guide's own order, which leads with the fullest entries.
+  // Under default ordering, exact names lead, then matching checked items.
+  // Keep the guide's order within each group and when browsing.
   function locate(found) {
-    const first = (it) => (found && checkedHit(found, it.id) ? 0 : 1);
-    const order = SORTS[state.sort] || ((a, b) => first(a) - first(b) || a.index - b.index);
+    const order = SORTS[state.sort] || ((a, b) => searchRank(found, a.id) - searchRank(found, b.id));
     return matching(pool, state).map((p) => p.it).sort(order);
   }
 
@@ -539,17 +564,18 @@
       })));
   }
 
-  // One row per restaurant. The representative is the first branch with matching menu items, else
-  // the first with a dish for the picked foods, else the first sorted one. A card gives one reason:
-  // what a search found on the menu, else the dishes that put it under the picked foods.
+  // An exact name takes precedence over a different branch's dish evidence.
   function entry(members, found, wide) {
     const hitOf = (b) => (found && found.matches.get(b.id)) || null;
-    const rep = members.find(hitOf) || members.find((b) => proofsFor(b).length > 0) || members[0];
+    const first = state.sort === "price" ? members[0] : members.find((b) => found?.exact.has(b.id));
+    const rep = first || members.find(hitOf) || members.find((b) => proofsFor(b).length > 0) || members[0];
     const all = guide.byKey.get(rep.key).length;
     const name = members.length > 1 ? rep.brand : rep.name;
     const hit = hitOf(rep);
     const showHit = Boolean(hit) && (!state.menus || checkedHit(found, rep.id));
     const extras = [
+      found?.exact.has(rep.id) && el("div", { class: "dish-head" },
+        el("span", { class: "extra-label" }, "Name match"), !showHit && menuLink(rep)),
       showHit ? foundBlock(hit, rep) : proofBlocks(rep, proofsFor(rep)),
       members.length > 1 && branchList(members, rep, all, found),
       members.length === 1 && all > 1 && el("p", { class: "extra-block extra-label" }, `1 of ${int(all)} locations matches`),
@@ -579,6 +605,7 @@
 
   // The narrowing controls, built once for the desktop sidebar and once for the phone sheet.
   function narrowControls(withClear) {
+    const menuHint = withClear ? "side-menu-hint" : "narrow-menu-hint";
     return [
       el("p", { class: "narrow-lede" }, "Each number is how many restaurants you get with your other picks."),
       el("div", { class: "block" },
@@ -590,10 +617,12 @@
         el("div", { class: "tiers", role: "group", "aria-label": "Price" })),
       guide.menus && el("div", { class: "block" },
         el("h3", { class: "label" }, "Menu"),
-        el("button", { type: "button", class: "check-row", "data-act": "menus", role: "checkbox", "aria-checked": "false" },
+        el("button", { type: "button", class: "check-row", "data-act": "menus", role: "checkbox",
+          "aria-checked": "false", "aria-describedby": menuHint },
           el("span", { class: "check-box", "aria-hidden": "true" }, check()),
           el("span", { class: "check-text" }, "With a checked menu"),
-          el("span", { class: "check-n" }))),
+          el("span", { class: "check-n" })),
+        el("p", { class: "hint", id: menuHint }, "For places, any checked item counts. For dishes, a checked item must match your search.")),
       withClear && el("button", { type: "button", class: "text-button side-clear", "data-act": "clear", hidden: true }, "Clear all"),
     ];
   }
@@ -712,12 +741,29 @@
   }
 
   function closeSheets() {
+    beforeNarrow = null;
     for (const sheet of [ui.food, ui.narrow]) if (sheet.open) sheet.close();
+  }
+
+  function dismiss(sheet) {
+    if (sheet === ui.narrow && ui.food.open) ui.food.close();
+    sheet.close();
+    if (sheet !== ui.narrow || !beforeNarrow) return;
+    const saved = beforeNarrow;
+    beforeNarrow = null;
+    Object.assign(state, saved.picks);
+    ui.q.value = state.q;
+    shown = saved.shown;
+    openKeys = saved.openKeys;
+    writeUrl(false);
+    render();
+    window.scrollTo({ top: saved.scroll, behavior: "instant" });
   }
 
   // ---- food kinds under the search box --------------------------------------
 
   function hideSuggest() {
+    if (ui.suggest.hidden) return;
     ui.suggest.hidden = true;
     ui.suggest.replaceChildren();
   }
@@ -806,7 +852,7 @@
     const have = `${plural(n, more + "restaurant")} ${n === 1 ? "has" : "have"}`;
     if (!answer) {
       return ["Look for dishes that mean the same thing.",
-        "Compares your phrase with every checked menu item in the guide and shows the dishes it found.", true, false];
+        "Compares your phrase with checked menus and keeps your food and meal price picks.", true, false];
     }
     if (answer.failed) return ["Similar dishes could not load.", "Check your connection and try again.", true, false];
     if (answer.status === "limited") {
@@ -837,8 +883,11 @@
     const answer = asked.get(key);
     const waiting = Boolean(asking && asking.key === key);
     const inList = new Set(groups.filter((g) => g.some((b) => checkedHit(found, b.id))).map((g) => g[0].key));
-    const picks = answer && answer.picks ? answer.picks.filter((p) => !inList.has(p.it.key)) : [];
-    const [title, text, canAsk, moods] = similarCopy(answer, picks.length, groups.length ? "more " : "");
+    const candidates = answer?.picks?.filter((p) => !inList.has(p.it.key)) || [];
+    const picks = similarMatches(candidates, state);
+    const [title, text, canAsk, moods] = candidates.length && !picks.length
+      ? ["No similar dishes fit your picks.", "Try changing the food or meal price. Individual dish prices can differ.", false, false]
+      : similarCopy(answer, picks.length, groups.length ? "more " : "");
     ui.similarTitle.textContent = title;
     ui.similarText.textContent = text;
     ui.similarAsk.hidden = !canAsk;
@@ -871,7 +920,7 @@
 
   // Parts of the list view that only a settled list fills. Each render starts from them hidden.
   function resetList() {
-    for (const node of [ui.notice, ui.paging, ui.widen, ui.similar, ui.sub]) node.hidden = true;
+    for (const node of [ui.notice, ui.help, ui.paging, ui.widen, ui.similar, ui.sub]) node.hidden = true;
     ui.position.textContent = "";
   }
 
@@ -921,10 +970,60 @@
       : "No checked dishes fit this mood right now.";
   }
 
+  // These are explicit next steps. Typing alone never asks Explore for a mood
+  // or a phrase, guesses a city or treats a budget as part of an address.
+  function renderHint(hint) {
+    cancelSearch();
+    busy(false);
+    pool = poolFor(null);
+    syncControls();
+    ui.browse.classList.add("is-hint");
+    ui.chips.hidden = ui.tools.hidden = ui.listHead.hidden = true;
+    ui.list.replaceChildren();
+    const offer = (text, button, choice) => {
+      ui.help.replaceChildren(el("p", null, text), ...[choice, button].filter(Boolean));
+      ui.help.hidden = false;
+    };
+    if (hint.mood) {
+      ui.count.textContent = "Try a mood";
+      return offer("A mood shows dishes from checked menus across the guide and clears your other picks.",
+        moodButtons([hint.mood])[0]);
+    }
+    const action = el("button", { type: "button", class: "secondary", "data-act": "hint" });
+    const choose = (label, options) => {
+      const field = el("select", { class: "secondary", "aria-label": label },
+        el("option", { value: "" }, label), options);
+      action.disabled = true;
+      field.addEventListener("change", () => { action.disabled = !field.value; });
+      return field;
+    };
+    const what = hint.q || "restaurants";
+    if (hint.price) {
+      ui.count.textContent = "Try a meal price";
+      const price = hint.price.length > 1 ? `under $${guide.limits[hint.price.length - 1]}` : guide.tiers[hint.price[0]]?.long;
+      action.textContent = price ? `Show ${what} · ${price}` : `Show ${what}`;
+      const choice = !price && choose("Choose a price", guide.tiers.map((tier, i) => el("option", { value: i }, tier.long)));
+      return offer("Price filters use the estimate for one meal per person. Individual dish prices can differ.", action, choice);
+    }
+    const hours = "The guide can’t confirm what’s open now. Check today’s listed hours and call before you go.";
+    if (hint.city) {
+      ui.count.textContent = "Search by city";
+      action.textContent = `Show ${what} in this city`;
+      const cities = [...new Set(guide.records.map((it) => it.city).filter(Boolean))].sort(byText);
+      const choice = choose("Choose a city", cities.map((city) => el("option", { value: city }, city)));
+      return offer("The guide doesn’t know your location." + (hint.hours ? " " + hours : ""), action, choice);
+    }
+    ui.count.textContent = "See listed hours";
+    action.textContent = `Show ${what}`;
+    offer(hours, action);
+  }
+
   function renderList(wide) {
     const q = state.q;
     const found = q ? searches.get(q) : null;
-    ui.sort.options[0].textContent = q ? SORT_LABEL.query : SORT_LABEL.browse;
+    const hint = q && searchHint(q, guide.limits, VIBES);
+    // Keep ordinary searches for mood words (such as brunch) when they find places.
+    if (hint && (!hint.mood || found?.ids.size === 0)) return renderHint(hint);
     if (q && !found) {
       syncControls(); // counts keep the last settled list until this search answers
       if (failed === q) {
@@ -950,12 +1049,14 @@
     ui.list.replaceChildren(...visible.map((g) => entry(g, found, wide)));
 
     const onMenu = q ? groups.filter((g) => g.some((b) => checkedHit(found, b.id))).length : 0;
+    const named = q && groups.some((g) => g.some((b) => found.exact.has(b.id)));
+    ui.sort.options[0].textContent = named ? SORT_LABEL.exact : onMenu ? SORT_LABEL.query : SORT_LABEL.browse;
     if (!n) ui.count.textContent = q && !pool.length ? "No dish, place or street uses those words." : "No restaurant fits all of your picks.";
     else if (!q) ui.count.textContent = plural(n, "restaurant");
-    else if (onMenu === n) ui.count.textContent = `${plural(n, "restaurant")} ${n === 1 ? "has" : "have"} “${q}” on a checked menu.`;
     else ui.count.textContent = `${plural(n, "restaurant")} ${n === 1 ? "matches" : "match"} “${q}”.`;
-    if (q && onMenu > 0 && onMenu < n) {
-      ui.sub.textContent = `${int(onMenu)} ${onMenu === 1 ? "has" : "have"} it on a checked menu${state.sort ? "" : ", listed first"}.`;
+    if (onMenu) {
+      const first = !state.sort && !named && onMenu < n;
+      ui.sub.textContent = `${int(onMenu)} ${onMenu === 1 ? "has" : "have"} a matching checked item${first ? ", listed first" : ""}.`;
       ui.sub.hidden = false;
     }
 
@@ -980,6 +1081,7 @@
     const wide = WIDE.matches;
     const mood = Boolean(state.mood);
     ui.list.classList.toggle("is-table", wide);
+    ui.browse.classList.remove("is-hint");
     ui.browse.classList.toggle("is-mood", mood);
     ui.chips.hidden = ui.tools.hidden = mood;
     ui.listHead.hidden = false;
@@ -993,14 +1095,7 @@
     } else {
       renderList(wide);
     }
-    if (restore) {
-      const st = restore;
-      restore = null;
-      if (typeof st.scroll === "number") window.scrollTo({ top: st.scroll, behavior: "instant" });
-      else if (location.hash.length > 1) document.querySelector(":target")?.scrollIntoView();
-      const a = st.focus && [...ui.list.querySelectorAll("a[data-id]")].find((x) => x.dataset.id === st.focus);
-      if (a) a.focus({ preventScroll: true });
-    }
+    restoreView();
   }
 
   // A query still waiting on its debounce counts as typed. The search box stays in view while a
@@ -1047,10 +1142,12 @@
     },
     "food-open": openFood,
     "narrow-open"() {
+      const picks = { ...state, price: new Set(state.price), food: new Set(state.food) };
+      beforeNarrow = { picks, shown, openKeys, scroll: window.scrollY };
       ui.narrow.showModal();
     },
     close(b) {
-      b.closest("dialog").close();
+      dismiss(b.closest("dialog"));
     },
     group(b) {
       foodView.group = b.dataset.id;
@@ -1073,6 +1170,9 @@
       state.food.add(b.dataset.id);
       state.q = "";
       ui.q.value = "";
+      // Leave the option before removing it. A focused button's removal fires
+      // focusout synchronously and would try to clear the same list twice.
+      ui.q.focus({ preventScroll: true });
       hideSuggest();
       changed(true);
     },
@@ -1080,13 +1180,18 @@
     words() {
       state.q = foodView.typed.slice(0, MAX_Q);
       ui.q.value = state.q;
-      closeSheets();
-      changed(true);
+      ACTIONS.show();
     },
     show() {
+      const narrow = ui.narrow.open;
+      if (narrow && urlFor(beforeNarrow.picks, view) === urlFor(state, view)) return dismiss(ui.narrow);
       closeSheets();
       hideSuggest();
       changed(true);
+      if (narrow) {
+        ui.count.focus({ preventScroll: true });
+        ui.count.scrollIntoView({ block: "start", behavior: "instant" });
+      }
     },
     clear() {
       clearPicks();
@@ -1100,6 +1205,16 @@
       hideSuggest();
       changed();
       ui.q.focus();
+    },
+    hint() {
+      const hint = searchHint(state.q, guide.limits, VIBES);
+      if (!hint || hint.mood) return;
+      const choice = ui.help.querySelector("select")?.value;
+      if (hint.price) state.price = new Set(hint.price.length ? hint.price : [Number(choice)]);
+      const city = hint.city ? (hint.q ? " in " : "") + choice : "";
+      state.q = ui.q.value = hint.q.slice(0, MAX_Q - city.length) + city;
+      changed(true);
+      ui.count.focus();
     },
     widen(b) {
       if (b.dataset.drop === "menus") state.menus = false;
@@ -1180,7 +1295,11 @@
     for (const sheet of [ui.food, ui.narrow]) {
       // A click on the backdrop lands on the dialog itself, outside its content.
       sheet.addEventListener("click", (e) => {
-        if (e.target === sheet) sheet.close();
+        if (e.target === sheet) dismiss(sheet);
+      });
+      sheet.addEventListener("cancel", (e) => {
+        e.preventDefault();
+        dismiss(sheet);
       });
     }
     // Remember the shown rows, open branch lists and scroll so the back button returns here.
@@ -1192,11 +1311,17 @@
           settlePicks();
           writeUrl(false);
         }
-        saveView(a.dataset.id);
+        saveView({ href: a.getAttribute("href"), branch: a.classList.contains("branch-link"), similar: list === ui.similarList });
       });
     }
     window.addEventListener("pagehide", () => {
-      if (guide && view === "list") saveView(history.state && history.state.focus);
+      if (guide && view === "list" && !restore) saveView(history.state?.focus);
+    });
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted && view === "list") {
+        restore = history.state;
+        restoreView();
+      }
     });
     // toggle does not bubble, so listen in the capture phase.
     ui.list.addEventListener("toggle", (e) => {
@@ -1223,6 +1348,7 @@
       ui.q.value = state.q;
       shown = page();
       openKeys = new Set();
+      restore = null;
       failed = "";
       if (!state.q) cancelSearch();
       closeSheets();
@@ -1307,6 +1433,12 @@
     view = first.view;
     ui.q.value = state.q;
     const st = history.state || {};
+    if (state.q && st.related?.q === state.q) {
+      asked.set(similarKey(), {
+        status: str(st.related.status), direct: st.related.direct === true,
+        picks: readPicks(st.related.items, new Set()),
+      });
+    }
     shown = Number.isInteger(st.shown) && st.shown > 0 ? st.shown : page();
     openKeys = new Set(Array.isArray(st.open) ? st.open.filter((k) => typeof k === "string") : []);
     restore = st;
