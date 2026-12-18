@@ -16,7 +16,7 @@ last-applied annotation, which is capped at 256KiB.
 {{- if gt (len $dataB64) $limit -}}
 {{- fail "helm/mcallen/site/data.json is too large for one ConfigMap" -}}
 {{- end -}}
-{{- $appFiles := list "server.py" "catalog.py" "hours.py" "place.py" "discovery.py" "semantic.py" "index.html" "app.js" "base.css" "style.css" "place.css" "favicon.svg" "geist.woff2" "geist-mono.woff2" -}}
+{{- $appFiles := list "server.py" "catalog.py" "hours.py" "place.py" "discovery.py" "semantic.py" "foods.py" "index.html" "app.js" "list.js" "base.css" "style.css" "place.css" "favicon.svg" "geist.woff2" "geist-mono.woff2" -}}
 {{- $appSize := 0 -}}
 {{- range $appFiles -}}
 {{- $body := $.Files.Get (printf "site/%s" .) -}}

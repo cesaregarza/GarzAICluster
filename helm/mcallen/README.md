@@ -41,8 +41,8 @@ symlink.
 Allowlist
 
 - `site/` app.js, base.css, catalog.py, data.json, discovery.py, favicon.svg,
-  geist-mono.woff2, geist.woff2, hours.py, index.html, place.css, place.py,
-  semantic.py, server.py, style.css
+  foods.py, geist-mono.woff2, geist.woff2, hours.py, index.html, list.js,
+  place.css, place.py, semantic.py, server.py, style.css
 - `licenses/` LICENSE-geist-mono.txt, LICENSE-geist.txt
 - optional `site/menu.idx`, the offline-built semantic index. Copied when the
   commit has it, removed from the chart when it does not.
@@ -83,6 +83,10 @@ and semantic search do not have, so promoting one of those fails its checks.
 To roll back that far, revert the whole mcallen change in this repository
 (chart templates, values, `promote.py`, `site/` and `SOURCE` together) rather
 than promoting the older commit.
+
+To return to a revision from before `site/foods.py` and `site/list.js`,
+revert the whole redesign release commit in this repository, so its
+allowlists, `site/` and `SOURCE` move back together.
 
 ## Deploy
 
