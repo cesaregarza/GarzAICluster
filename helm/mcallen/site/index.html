@@ -48,13 +48,13 @@
 
 <main id="main">
   <section id="list-view" aria-labelledby="list-title">
-    <h1 id="list-title" class="lede">Meal estimates, sample menu prices, source links and the latest dated evidence of service. Search by dish, street or town.</h1>
+    <h1 id="list-title" class="lede">Meal estimates, sample menu prices, source links and the latest dated evidence of service. Search by dish, cooking method, street or town.</h1>
     <p class="tally" id="tally" hidden></p>
 
     <form class="filters" id="filters" role="search" autocomplete="off">
       <div class="field field-search">
         <label for="q">Search</label>
-        <input id="q" name="q" type="search" placeholder="Barbacoa, pho, Nolana, Pharr" maxlength="120" spellcheck="false">
+        <input id="q" name="q" type="search" placeholder="Fried wings, alitas a la parrilla, pho, Pharr" maxlength="120" spellcheck="false">
       </div>
       <details class="more-filters" id="more-filters">
       <summary>Filters and sort</summary>
@@ -136,6 +136,8 @@
         <dd>No recent evidence either way. Call before you go.</dd>
         <dt>Prices</dt>
         <dd>The price in the list is an estimate for one meal per person before tax, tips and fees, with its basis named on each entry. Sample menu prices are single items copied from sources and kept separate from that estimate. A delivery estimate uses delivery app prices, which often run higher. A local estimate comes from typical prices at comparable places nearby.</dd>
+        <dt>Menu items</dt>
+        <dd>Some places list menu items checked on a restaurant menu, pickup menu, delivery app or public listing, each with its source link and the day it was checked. A list can be partial. Cooking methods such as fried or grilled appear only where the source states them, and one item can have several, such as wings that are smoked and then fried. A search like fried wings or alitas a la parrilla matches only items with that stated method on the main food, not on a side. Food words in a search must share one dish or one phrase. Item prices are single dishes and stay separate from the meal estimate.</dd>
         <dt>Hours</dt>
         <dd>Copied from sources and easy to go stale. This guide never knows whether a place is open right now.</dd>
       </dl>
@@ -162,8 +164,8 @@
       <button type="button" class="copy" data-copy="mcp-config">Copy</button>
     </div>
     <ul class="tools">
-      <li><code>search_restaurants</code> finds places by words and dishes, city, top meal estimate and recent evidence, up to 15 at a time.</li>
-      <li><code>get_restaurant</code> returns one full entry with its meal estimate, sample menu prices, evidence date and source links.</li>
+      <li><code>search_restaurants</code> finds places by words, dishes and stated cooking methods in English or Spanish, city, top meal estimate and recent evidence, up to 15 at a time. Each result shows up to three matching menu items.</li>
+      <li><code>get_restaurant</code> returns one full entry with its meal estimate, sample menu prices, checked menu items by source, evidence date and source links.</li>
     </ul>
     <p>The same data is available as one JSON file at <a href="/api/restaurants">/api/restaurants</a>.</p>
   </section>
