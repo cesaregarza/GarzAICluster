@@ -171,6 +171,43 @@ input, select, button { font: inherit; color: inherit; }
   font: 700 1.7rem/1 var(--slab); color: var(--ink); white-space: nowrap;
 }
 .entry-noprice { font: 600 0.75rem var(--sans); color: var(--ink-soft); letter-spacing: 0.06em; text-transform: uppercase; }
+.price-label {
+  display: block; margin-top: 0.3rem; font: 600 0.62rem/1 var(--sans); letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--ink-soft);
+}
+.results.is-pending { opacity: 0.55; }
+
+/* Menu items that matched the query, under the entry text. */
+.entry-matches { list-style: none; margin: 0.5rem 0 0; padding: 0; font: 400 0.86rem/1.4 var(--sans); }
+.entry-matches li {
+  margin-top: 0.25rem; padding-left: 0.6rem; border-left: 2px solid var(--citrus);
+  min-width: 0; overflow-wrap: anywhere;
+}
+.match-dish { font-weight: 700; color: var(--ink); }
+.match-fact { color: var(--ink-soft); }
+.entry-matches span + span::before, .menu-source-meta span + span::before {
+  content: "·"; margin: 0 0.4em; color: var(--verm); font-weight: 700;
+}
+.match-more { color: var(--ink-soft); font-style: italic; }
+
+/* Locations of one restaurant, under its row and on its place pages. Outside the article so the stretched link does not cover it. */
+.branches { position: relative; margin: -0.5rem 0 0.9rem; font: 500 0.84rem/1.4 var(--sans); }
+.branches summary {
+  cursor: pointer; width: max-content; max-width: 100%; padding: 0.55rem 0;
+  font-weight: 700; color: var(--verm-text);
+}
+.branches summary::marker { color: var(--verm); }
+.branch-list { list-style: none; margin: 0.2rem 0 0; padding: 0; font: 500 0.86rem/1.4 var(--sans); }
+.branch-list li {
+  padding: 0.35rem 0 0.35rem 0.6rem; border-left: 2px solid var(--rule);
+  min-width: 0; overflow-wrap: anywhere;
+}
+.branch-link, .sibling-link { font-weight: 700; }
+.branch-fact { color: var(--ink-soft); }
+.branch-list span + span::before, .branch-list a + span::before {
+  content: "·"; margin: 0 0.4em; color: var(--verm); font-weight: 700;
+}
+.locations .branch-list li { padding-top: 0.45rem; padding-bottom: 0.45rem; }
 
 .stamp {
   display: inline-block; font: 700 0.68rem/1 var(--sans); letter-spacing: 0.12em; text-transform: uppercase;
@@ -229,6 +266,20 @@ input, select, button { font: inherit; color: inherit; }
 .menu th { text-align: left; font-weight: 400; padding-right: 1rem; }
 .menu td { text-align: right; font: 700 1rem var(--slab); white-space: nowrap; }
 .fine { margin-top: 0.5rem !important; font: 400 0.82rem var(--sans); color: var(--ink-soft); }
+.fine-lead { margin: 0 0 0.4rem !important; }
+.menu-group { margin-top: 1.1rem; }
+.menu-source {
+  margin: 0 0 0.2rem; font: 600 0.9rem/1.4 var(--sans); min-width: 0; overflow-wrap: anywhere;
+}
+.menu-source a { color: var(--verm-text); }
+.menu-source-meta { display: block; font: 400 0.8rem var(--sans); color: var(--ink-soft); }
+.menu .method {
+  display: inline-block; margin-left: 0.5rem; padding: 0.12rem 0.35rem 0.08rem;
+  border: 1px solid currentColor; border-radius: 2px; color: var(--verm-text);
+  font: 700 0.62rem/1 var(--sans); letter-spacing: 0.1em; text-transform: uppercase; vertical-align: 0.1em;
+}
+.menu .method + .method { margin-left: 0.3rem; }
+.menu .noprice { font: 400 0.8rem var(--sans); color: var(--ink-soft); }
 .sources { margin: 0; padding-left: 1.4rem; }
 .sources li { padding: 0.25rem 0; }
 .sources li::marker { color: var(--verm); font-family: var(--slab); }
