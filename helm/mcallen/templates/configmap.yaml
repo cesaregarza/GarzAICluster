@@ -1,12 +1,31 @@
 {{- /*
-Site files ship as binaryData (base64 of the raw bytes), so their contents are
-never run through tpl. data.json gets its own ConfigMap to keep each object
-well under the 1MiB limit. Server-side apply avoids Argo CD's client-side
-last-applied annotation, which is capped at 256KiB.
+Runtime files are copied from one app commit by promote.py and ship as
+binaryData (base64 of the raw bytes), so their contents are never run through
+tpl. Only the names listed here reach the pod. data.json gets its own ConfigMap
+to keep each object well under the 1MiB limit, and rendering fails if either
+object grows past roughly 1000000 encoded bytes. Server-side apply avoids
+Argo CD's client-side last-applied annotation, which is capped at 256KiB.
 */ -}}
+{{- $limit := 1000000 -}}
 {{- $data := .Files.Get "site/data.json" -}}
 {{- if not $data -}}
 {{- fail "helm/mcallen/site/data.json is missing or empty" -}}
+{{- end -}}
+{{- $dataB64 := $data | b64enc -}}
+{{- if gt (len $dataB64) $limit -}}
+{{- fail "helm/mcallen/site/data.json is too large for one ConfigMap" -}}
+{{- end -}}
+{{- $appFiles := list "server.py" "catalog.py" "hours.py" "place.py" "index.html" "app.js" "base.css" "style.css" "place.css" "favicon.svg" "geist.woff2" "geist-mono.woff2" -}}
+{{- $appSize := 0 -}}
+{{- range $appFiles -}}
+{{- $body := $.Files.Get (printf "site/%s" .) -}}
+{{- if not $body -}}
+{{- fail (printf "helm/mcallen/site/%s is missing or empty" .) -}}
+{{- end -}}
+{{- $appSize = add $appSize (len ($body | b64enc)) -}}
+{{- end -}}
+{{- if gt $appSize $limit -}}
+{{- fail "helm/mcallen/site runtime files are too large for one ConfigMap" -}}
 {{- end -}}
 apiVersion: v1
 kind: ConfigMap
@@ -17,12 +36,8 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: ServerSideApply=true
 binaryData:
-  {{- range list "server.py" "index.html" "app.js" "style.css" "favicon.svg" }}
-  {{- $body := $.Files.Get (printf "site/%s" .) }}
-  {{- if not $body }}
-  {{- fail (printf "helm/mcallen/site/%s is missing or empty" .) }}
-  {{- end }}
-  {{ . }}: {{ $body | b64enc }}
+  {{- range $appFiles }}
+  {{ . }}: {{ $.Files.Get (printf "site/%s" .) | b64enc }}
   {{- end }}
 ---
 apiVersion: v1
@@ -34,4 +49,4 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: ServerSideApply=true
 binaryData:
-  data.json: {{ $data | b64enc }}
+  data.json: {{ $dataB64 }}

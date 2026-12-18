@@ -15,8 +15,10 @@ spec:
       labels:
         {{- include "mcallen.selectorLabels" . | nindent 8 }}
       annotations:
-        # Covers server.py, the page files and data.json, so any change rolls the pod.
+        # Covers every runtime file and data.json, so any change rolls the pod.
         checksum/site: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        # App commit the runtime files were promoted from, read from SOURCE.
+        valley-table.garz.ai/source-revision: {{ include "mcallen.sourceRevision" . | quote }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -30,7 +32,8 @@ spec:
         - name: web
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          # -I ignores PYTHON* variables and keeps /app off sys.path, -B writes no bytecode.
+          # -I ignores PYTHON* variables and the user site directory; server.py then adds only its
+          # own reviewed directory (/app) to sys.path to import sibling modules. -B writes no bytecode.
           command:
             - python3
             - -I

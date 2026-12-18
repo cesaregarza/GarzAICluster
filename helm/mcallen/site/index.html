@@ -4,152 +4,175 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Valley Table · Where to eat in McAllen and the Rio Grande Valley</title>
-<meta name="description" content="A searchable guide to restaurants in McAllen and the Texas Rio Grande Valley, with meal estimates, sample menu prices, evidence dates and source links. Powered by Baton.">
-<meta name="theme-color" content="#f5efe0">
+<meta name="description" content="Find where to eat in McAllen and the Rio Grande Valley. Search restaurants by dish, street or city, with prices and hours.">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0A0A0B" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#results">Skip to listings</a>
+<a class="skip" href="#results-section">Skip to places</a>
 
-<header class="masthead">
-  <div class="masthead-inner">
-    <a class="brand" href="/" aria-label="Valley Table, all places">
-      <svg class="mark" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-        <clipPath id="mk-sky"><rect width="64" height="44"/></clipPath>
-        <g clip-path="url(#mk-sky)">
-          <circle cx="32" cy="36" r="21" fill="#e3a13a"/>
-          <circle cx="32" cy="36" r="17" fill="#c4442a"/>
-          <path d="M32 36V20M32 36l8-13.9M32 36l13.9-8M32 36h16M32 36l-8-13.9M32 36l-13.9-8M32 36H16" stroke="#f5efe0" stroke-width="1.8" stroke-linecap="round"/>
-          <circle cx="32" cy="36" r="2.4" fill="#f5efe0"/>
-        </g>
-        <path d="M3 44h58" stroke="#1c3a2e" stroke-width="2.5" stroke-linecap="round"/>
-        <g fill="#1c3a2e" stroke="#f5efe0" stroke-width="1.6" stroke-linejoin="round" paint-order="stroke">
-          <path d="M30 60C22 58 14 54 6 48c10 1 18 5 25 12z"/>
-          <path d="M34 60c8-2 16-6 24-12-10 1-18 5-25 12z"/>
-          <path d="M31 60C24 54 18 46 12 34c9 7 15 15 20 26z"/>
-          <path d="M33 60c7-6 13-14 19-26-9 7-15 15-20 26z"/>
-          <path d="M32 60C29 50 30 38 32 26c2 12 3 24 0 34z"/>
-        </g>
-      </svg>
-      <span class="wordmark">Valley<br>Table</span>
+<header class="site-header">
+  <div class="bar">
+    <a class="brand" href="/" aria-label="956, Valley Table, all places">
+      <span class="chip">956</span>
+      <span class="slash" aria-hidden="true">/</span>
+      <span class="name">Valley Table</span>
     </a>
-    <div class="masthead-text">
-      <p class="tagline">Where to eat in McAllen and the Rio Grande Valley</p>
-      <p class="edition" id="edition">Powered by Baton</p>
-    </div>
-    <nav class="topnav" aria-label="About this guide">
-      <a href="#method">How it works</a>
-      <a href="#agents">For agents</a>
-    </nav>
+    <a class="nav-link" href="/#about">About</a>
   </div>
 </header>
 
 <main id="main">
-  <section id="list-view" aria-labelledby="list-title">
-    <h1 id="list-title" class="lede">Meal estimates, sample menu prices, source links and the latest dated evidence of service. Search by dish, cooking method, street or town.</h1>
-    <p class="tally" id="tally" hidden></p>
-
-    <form class="filters" id="filters" role="search" autocomplete="off">
-      <div class="field field-search">
-        <label for="q">Search</label>
-        <input id="q" name="q" type="search" placeholder="Fried wings, alitas a la parrilla, pho, Pharr" maxlength="120" spellcheck="false">
-      </div>
-      <details class="more-filters" id="more-filters">
-      <summary>Filters and sort</summary>
-      <div class="filter-grid">
-      <div class="field">
-        <label for="city">City</label>
-        <select id="city" name="city"><option value="">All cities</option></select>
-      </div>
-      <div class="field">
-        <label for="cuisine">Cuisine</label>
-        <select id="cuisine" name="cuisine"><option value="">All cuisines</option></select>
-      </div>
-      <div class="field">
-        <label for="price">Meal estimate</label>
-        <select id="price" name="price">
-          <option value="">Any price</option>
-          <option value="10">Up to $10</option>
-          <option value="15">Up to $15</option>
-          <option value="20">Up to $20</option>
-          <option value="30">Up to $30</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="activity">Evidence</label>
-        <select id="activity" name="activity">
-          <option value="">Any evidence</option>
-          <option value="recent">Recent service</option>
-          <option value="indirect">Indirect signs</option>
-          <option value="unknown">Unconfirmed</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="sort">Sort</label>
-        <select id="sort" name="sort">
-          <option value="">Best evidence first</option>
-          <option value="price">Lowest price</option>
-          <option value="checked">Recently checked</option>
-          <option value="name">Name A to Z</option>
-        </select>
-      </div>
-      </div>
-      </details>
-    </form>
-
-    <div class="chips" id="chips" role="group" aria-label="Browse by cuisine"></div>
-
-    <div class="status">
-      <p id="count" role="status" aria-live="polite">Loading the guide…</p>
-      <button type="button" class="link-button" id="clear" hidden>Clear filters</button>
+  <div class="hero wrap">
+    <div class="intro">
+      <h1>Find what you want to eat.</h1>
+      <p class="meta" id="summary">Loading the guide…</p>
+      <form class="search" id="search" role="search" autocomplete="off">
+        <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="q" name="q" type="search" aria-label="Search places, dishes and streets" placeholder="Search places, dishes, streets" maxlength="120" spellcheck="false" disabled>
+      </form>
     </div>
 
-    <ol class="results" id="results" tabindex="-1"></ol>
-    <p class="empty" id="empty" hidden>Nothing matches yet. Try fewer words or clear the filters.</p>
-    <div class="more-wrap"><button type="button" class="more" id="more" hidden>Show more places</button></div>
-    <noscript><p class="empty">This guide needs JavaScript to search. The full listing is at <a href="/api/restaurants">/api/restaurants</a>.</p></noscript>
-  </section>
-
-  <section id="detail-view" hidden>
-    <a class="back" id="back" href="/">← All places</a>
-    <article class="detail" id="detail"></article>
-  </section>
-
-  <section class="about" id="method" aria-labelledby="method-title">
-    <h2 id="method-title">How this guide is made</h2>
-    <div class="about-cols">
-      <div>
-        <p>Valley Table is built from wide research by Baton. Baton coordinates research agents that check restaurant sites, menus, pickup and delivery pages, public listings and dated reports online. Each finding is recorded with a link and, when the source gives one, a date.</p>
-        <p>An evidence date is the date on the report or page, which can be its publication date. Some reports give only a month, so those entries have no exact date. The guide makes no claim that anyone ate there, that a place is open now or that a particular kitchen service ran.</p>
-        <p>Entries change when a later survey returns to those sources and when an independent check confirms or corrects what was found. Every entry shows the day it was last checked.</p>
-        <p>Restaurants close, move and change menus. When a source and the restaurant disagree, trust the restaurant.</p>
-        <p id="research" hidden></p>
+    <nav class="chart" aria-labelledby="price-title">
+      <div class="chart-head">
+        <h2 class="label" id="price-title">Est. per person</h2>
+        <span class="median" id="median"></span>
       </div>
-      <dl class="legend">
-        <dt><span class="stamp stamp-recent">Recent service</span></dt>
-        <dd>Dated evidence of service, including drinks, takeaway or delivery, in the 90 days before the listed check.</dd>
-        <dt><span class="stamp stamp-indirect">Indirect signs</span></dt>
-        <dd>Menus, listings or dated reports suggest it is operating without showing service in that window.</dd>
-        <dt><span class="stamp stamp-unknown">Unconfirmed</span></dt>
-        <dd>No recent evidence either way. Call before you go.</dd>
-        <dt>Prices</dt>
-        <dd>The price in the list is an estimate for one meal per person before tax, tips and fees, with its basis named on each entry. Sample menu prices are single items copied from sources and kept separate from that estimate. A delivery estimate uses delivery app prices, which often run higher. A local estimate comes from typical prices at comparable places nearby.</dd>
-        <dt>Menu items</dt>
-        <dd>Some places list menu items checked on a restaurant menu, pickup menu, delivery app or public listing, each with its source link and the day it was checked. A list can be partial. Cooking methods such as fried or grilled appear only where the source states them, and one item can have several, such as wings that are smoked and then fried. A search like fried wings or alitas a la parrilla matches only items with that stated method on the main food, not on a side. Food words in a search must share one dish or one phrase. Item prices are single dishes and stay separate from the meal estimate.</dd>
-        <dt>Hours</dt>
-        <dd>Copied from sources and easy to go stale. This guide never knows whether a place is open right now.</dd>
-      </dl>
-    </div>
-  </section>
+      <div class="bands" id="bands"></div>
+    </nav>
 
-  <section class="about agents" id="agents" aria-labelledby="agents-title">
-    <h2 id="agents-title">Use it from your agent</h2>
+    <div class="selects">
+      <span class="select-wrap">
+        <select id="city" aria-label="City" disabled><option value="">All cities</option></select>
+        <svg class="chevron" aria-hidden="true" viewBox="0 0 12 8" focusable="false"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      </span>
+      <span class="select-wrap">
+        <select id="cuisine" aria-label="Cuisine" disabled><option value="">All cuisines</option></select>
+        <svg class="chevron" aria-hidden="true" viewBox="0 0 12 8" focusable="false"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      </span>
+    </div>
+  </div>
+
+  <div class="body wrap">
+    <aside class="sidebar" aria-label="Filters">
+      <nav class="facet" aria-labelledby="city-title">
+        <h2 class="facet-title" id="city-title">City</h2>
+        <ul class="facet-list" id="city-list"></ul>
+        <button type="button" class="facet-more" id="city-more" aria-controls="city-list" aria-expanded="false" hidden></button>
+      </nav>
+      <nav class="facet" aria-labelledby="cuisine-title">
+        <h2 class="facet-title" id="cuisine-title">Cuisine</h2>
+        <ul class="facet-list" id="cuisine-list"></ul>
+        <button type="button" class="facet-more" id="cuisine-more" aria-controls="cuisine-list" aria-expanded="false" hidden></button>
+      </nav>
+    </aside>
+
+    <section class="results" aria-labelledby="list-title" tabindex="-1" id="results-section">
+      <div class="results-head">
+        <h2 id="list-title" aria-live="polite">Loading…</h2>
+        <span class="sort-wrap">
+          <select id="sort" aria-label="Sort" disabled>
+            <option value="">Default order</option>
+            <option value="price">Lowest price</option>
+            <option value="name">Name A to Z</option>
+          </select>
+          <svg class="chevron" aria-hidden="true" viewBox="0 0 12 8" focusable="false"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        </span>
+      </div>
+
+      <div class="active" id="active" hidden>
+        <ul class="active-list" id="active-list" aria-label="Active filters"></ul>
+        <button type="button" class="text-button" id="clear">Clear all</button>
+      </div>
+
+      <div class="list-head" aria-hidden="true">
+        <span>Place</span>
+        <span class="col-where">Where</span>
+        <span class="col-listed">Listed today</span>
+        <span class="col-price">Est. per person</span>
+      </div>
+
+      <ol class="list" id="list"></ol>
+
+      <div class="notice" id="notice" hidden>
+        <p id="notice-text"></p>
+        <button type="button" class="secondary" id="notice-action"></button>
+      </div>
+
+      <div class="paging" id="paging" hidden>
+        <button type="button" class="primary" id="more">Show 20 more</button>
+        <span class="position" id="position"></span>
+      </div>
+
+      <noscript><p class="noscript">This guide needs JavaScript to search. The full listing is at <a href="/api/restaurants">/api/restaurants</a>.</p></noscript>
+
+      <section class="key" aria-labelledby="key-title">
+        <h2 class="label" id="key-title">What the notes mean</h2>
+        <dl>
+          <div>
+            <dt class="note quiet">Not recently confirmed</dt>
+            <dd>Listed as operating, with no dated sign of service in the last 90 days.</dd>
+          </div>
+          <div>
+            <dt class="note warn">Unconfirmed, call first</dt>
+            <dd>Nothing recent shows whether it is operating.</dd>
+          </div>
+        </dl>
+        <p class="key-foot">A place with no note shows a dated sign of service in the last 90 days.</p>
+      </section>
+    </section>
+  </div>
+</main>
+
+<footer class="site-footer">
+  <div class="foot-rule">
+  <div class="foot wrap">
+    <p class="foot-brand"><span class="chip">956</span><span class="slash" aria-hidden="true">/</span><span class="name">Valley Table</span></p>
+    <p class="foot-powered">Powered by Baton</p>
+    <p class="foot-line">Not affiliated with any restaurant listed. Hours and prices change, so check with the restaurant before you go.</p>
+    <p class="foot-links"><a href="/#about">How this guide is made</a><a href="/#agents">For agents</a></p>
+    <p class="foot-region">Rio Grande Valley, Texas</p>
+  </div>
+  </div>
+</footer>
+
+<section class="panel" id="about" aria-labelledby="about-title">
+  <div class="panel-inner wrap">
+    <div class="panel-head">
+      <h2 id="about-title">How this guide is made</h2>
+      <a class="panel-close" href="#">Close</a>
+    </div>
+    <p>Valley Table is built from wide research by Baton. Baton coordinates research agents that check restaurant sites, menus, pickup and delivery pages, public listings and dated reports online. Each finding is recorded with a link and, when the source gives one, a date.</p>
+    <p>An evidence date is the date on the report or page, which can be its publication date. Some reports give only a month, so those entries have no exact date. The guide makes no claim that anyone ate there, that a place is open now or that a particular kitchen service ran.</p>
+    <p>Entries change when a later survey returns to those sources and when an independent check confirms or corrects what was found. Every entry shows the day it was last checked.</p>
+    <p>Restaurants close, move and change menus. When a source and the restaurant disagree, trust the restaurant.</p>
+    <dl class="panel-terms">
+      <dt>Notes</dt>
+      <dd>A place with no note shows a dated sign of service, including drinks, takeaway or delivery, in the 90 days before the listed check. Not recently confirmed means menus, listings or dated reports suggest it is operating without showing service in that window. Unconfirmed means nothing recent shows either way, so call before you go.</dd>
+      <dt>Prices</dt>
+      <dd>The price in the list is an estimate for one meal per person before tax, tips and fees, with its basis named on each entry. Sample menu prices are single items copied from sources and kept separate from that estimate. A delivery estimate uses delivery app prices, which often run higher. A local estimate comes from typical prices at comparable places nearby.</dd>
+      <dt>Menu items</dt>
+      <dd>Some places list menu items checked on a restaurant menu, pickup menu, delivery app or public listing, each with its source link and the day it was checked. A list can be partial. Cooking methods such as fried or grilled appear only where the source states them, and one item can have several, such as wings that are smoked and then fried. A search like fried wings matches only items with that stated method on the main food, not on a side. Food words in a search must share one dish or one phrase. Item prices are single dishes and stay separate from the meal estimate.</dd>
+      <dt>Hours</dt>
+      <dd>Copied from sources and easy to go stale. This guide never knows whether a place is open right now.</dd>
+    </dl>
+  </div>
+</section>
+
+<section class="panel" id="agents" aria-labelledby="agents-title">
+  <div class="panel-inner wrap">
+    <div class="panel-head">
+      <h2 id="agents-title">Use it from your agent</h2>
+      <a class="panel-close" href="#">Close</a>
+    </div>
     <p>Valley Table has a read-only MCP server. Add this address to any client that supports streamable HTTP. No account or key is needed.</p>
     <div class="copy-row">
       <code id="mcp-url">https://mcallen.garz.ai/mcp</code>
-      <button type="button" class="copy" data-copy="mcp-url">Copy</button>
+      <button type="button" class="secondary copy" data-copy="mcp-url">Copy</button>
     </div>
     <p>Many clients take a configuration block like this one.</p>
     <div class="copy-row copy-block">
@@ -161,73 +184,14 @@
     }
   }
 }</pre>
-      <button type="button" class="copy" data-copy="mcp-config">Copy</button>
+      <button type="button" class="secondary copy" data-copy="mcp-config">Copy</button>
     </div>
     <ul class="tools">
-      <li><code>search_restaurants</code> finds places by words, dishes and stated cooking methods in English or Spanish, city, top meal estimate and recent evidence, up to 15 at a time. Each result shows up to three matching menu items.</li>
+      <li><code>search_restaurants</code> finds places by words, dishes and stated cooking methods, city, top meal estimate and recent evidence, up to 15 at a time. Each result shows up to three matching menu items.</li>
       <li><code>get_restaurant</code> returns one full entry with its meal estimate, sample menu prices, checked menu items by source, evidence date and source links.</li>
     </ul>
     <p>The same data is available as one JSON file at <a href="/api/restaurants">/api/restaurants</a>.</p>
-  </section>
-</main>
-
-<footer class="footer">
-  <svg class="horizon" viewBox="0 0 640 150" aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMax meet">
-    <clipPath id="hz-sky"><rect width="640" height="110"/></clipPath>
-    <g clip-path="url(#hz-sky)">
-      <circle cx="430" cy="110" r="40" fill="#e3a13a"/>
-      <circle cx="430" cy="110" r="34" fill="#c4442a"/>
-      <path d="M430 110h32M430 110l27.7-16M430 110l16-27.7M430 110V78M430 110l-16-27.7M430 110l-27.7-16M430 110h-32" stroke="#f5efe0" stroke-width="2.5" stroke-linecap="round"/>
-    </g>
-    <g fill="none" stroke="#1c3a2e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M360 40q5-5 10 0q5-5 10 0M386 27q4-4 8 0q4-4 8 0"/>
-      <path d="M120 110c-2-24 2-48 6-70M118 98l7-3M119 86l7-3M120 74l7-3M122 62l7-3M123 50l6-3"/>
-      <path d="M126 40c-12-2-24 2-34 12M126 40c-10-8-22-10-34-6M126 40c-4-10-12-16-22-18M126 40c2-10 8-18 18-22M126 40c10-6 22-6 32 0M126 40c12 0 22 6 28 16M126 40c-8 4-14 12-16 22M126 40c6 4 12 12 14 22"/>
-      <path d="M168 110c1-18-1-36-4-52M166 96l6-2M166 84l6-2M165 72l6-2"/>
-      <path d="M164 58c-10-2-19 2-27 10M164 58c-8-6-18-8-27-5M164 58c-3-8-10-13-18-14M164 58c2-8 7-14 14-18M164 58c8-5 18-5 26 0M164 58c10 0 18 5 22 13M164 58c-6 3-11 10-13 18"/>
-      <path d="M560 110c-1-22 0-44-4-64M558 98l6-3M558 86l6-3M557 74l6-3M557 62l6-3"/>
-      <path d="M556 46c-11-2-22 2-31 11M556 46c-9-7-20-9-31-5M556 46c-3-9-11-15-20-16M556 46c2-9 8-16 16-20M556 46c9-5 20-5 29 0M556 46c11 0 20 6 25 15M556 46c-7 4-13 11-15 20M556 46c5 4 11 11 13 20"/>
-      <ellipse cx="500" cy="97" rx="9" ry="13" fill="#f5efe0"/>
-      <ellipse cx="488" cy="79" rx="7" ry="10" transform="rotate(-20 488 79)" fill="#f5efe0"/>
-      <ellipse cx="511" cy="77" rx="7" ry="10" transform="rotate(20 511 77)" fill="#f5efe0"/>
-      <path d="M0 110h640" stroke-width="2.5"/>
-      <path d="M0 123q10-4 20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0"/>
-      <path d="M8 135h624" stroke-dasharray="30 12"/>
-      <path d="M30 146h580" stroke-dasharray="14 14"/>
-    </g>
-    <g fill="#c4442a">
-      <circle cx="484" cy="68" r="2.6"/>
-      <circle cx="515" cy="66" r="2.6"/>
-      <circle cx="503" cy="83" r="2.4"/>
-    </g>
-    <g fill="#1c3a2e" stroke="#f5efe0" stroke-width="1.4" stroke-linejoin="round" paint-order="stroke">
-      <g transform="translate(255 26) scale(1.4)">
-        <path d="M30 60C22 58 14 54 6 48c10 1 18 5 25 12z"/>
-        <path d="M34 60c8-2 16-6 24-12-10 1-18 5-25 12z"/>
-        <path d="M31 60C24 54 18 46 12 34c9 7 15 15 20 26z"/>
-        <path d="M33 60c7-6 13-14 19-26-9 7-15 15-20 26z"/>
-        <path d="M32 60C29 50 30 38 32 26c2 12 3 24 0 34z"/>
-      </g>
-      <g transform="translate(194.4 62) scale(.8)">
-        <path d="M30 60C22 58 14 54 6 48c10 1 18 5 25 12z"/>
-        <path d="M34 60c8-2 16-6 24-12-10 1-18 5-25 12z"/>
-        <path d="M31 60C24 54 18 46 12 34c9 7 15 15 20 26z"/>
-        <path d="M33 60c7-6 13-14 19-26-9 7-15 15-20 26z"/>
-        <path d="M32 60C29 50 30 38 32 26c2 12 3 24 0 34z"/>
-      </g>
-      <g transform="translate(587.6 68) scale(.7)">
-        <path d="M30 60C22 58 14 54 6 48c10 1 18 5 25 12z"/>
-        <path d="M34 60c8-2 16-6 24-12-10 1-18 5-25 12z"/>
-        <path d="M31 60C24 54 18 46 12 34c9 7 15 15 20 26z"/>
-        <path d="M33 60c7-6 13-14 19-26-9 7-15 15-20 26z"/>
-        <path d="M32 60C29 50 30 38 32 26c2 12 3 24 0 34z"/>
-      </g>
-    </g>
-  </svg>
-  <div class="footer-inner">
-    <p class="footer-brand">Valley Table <span>Powered by Baton</span></p>
-    <p id="footer-edition">Not affiliated with any restaurant listed. Hours and prices change, so check with the restaurant before you go.</p>
   </div>
-</footer>
+</section>
 </body>
 </html>
