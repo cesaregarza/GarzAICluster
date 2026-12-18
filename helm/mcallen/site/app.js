@@ -349,7 +349,7 @@
         return el("li", null,
           el("a", { href: placeUrl(b.id), class: "branch-link", "data-id": b.id }, address(b)),
           dots([
-            b.price !== null ? "About " + money(b.price) + " meal est." : "No price",
+            b.price !== null ? "About " + money(b.price) + " meal est." : "No meal estimate",
             h && plural(h.count, "matching menu item"),
             b === it && "Shown above",
           ], "branch-fact"));
@@ -380,7 +380,7 @@
           it.price !== null
             ? [el("span", { class: "visually-hidden" }, "Estimated meal per person about "), money(it.price),
               hit && el("span", { class: "price-label", "aria-hidden": "true" }, "Meal est.")]
-            : el("span", { class: "entry-noprice" }, "No price"))));
+            : el("span", { class: "entry-noprice" }, "No meal estimate"))));
   }
 
   function pending(isBusy) {
@@ -490,7 +490,7 @@
         fact("Meal estimate",
           it.price !== null
             ? [el("strong", { class: "big-price" }, "About " + money(it.price)), el("small", null, "Estimate for one meal per person before tax, tips and fees. " + (BASIS[it.basis] || ""))]
-            : el("strong", null, "No price found")),
+            : el("strong", null, "No meal estimate")),
         fact("Hours", el("strong", null, it.hours || "Not listed"), el("small", null, "As listed in sources. Call to confirm.")),
         fact("Evidence",
           el("span", { class: `stamp stamp-${it.activity}` }, label),
@@ -540,7 +540,7 @@
             : el("a", { href: placeUrl(b.id), class: "sibling-link", "data-id": b.id }, address(b)),
           dots([
             b === it && "This location",
-            b.price !== null ? "About " + money(b.price) + " meal est." : "No price",
+            b.price !== null ? "About " + money(b.price) + " meal est." : "No meal estimate",
             b.menuItems && plural(b.menuItems, "checked menu item"),
           ], "branch-fact"))))));
     }
