@@ -4,16 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Valley Table · Where to eat in McAllen and the Rio Grande Valley</title>
-<meta name="description" content="Find where to eat in McAllen and the Rio Grande Valley. Search restaurants by dish, street or city, with prices and hours.">
+<meta name="description" content="Find where to eat in McAllen and the Rio Grande Valley. Search restaurants by dish, kind of food or street, with prices and hours.">
 <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0A0A0B" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/base.css">
 <link rel="stylesheet" href="/style.css">
+<script src="/list.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#results-section">Skip to places</a>
+<a class="skip" href="#main">Skip to content</a>
 
 <header class="site-header">
   <div class="bar">
@@ -27,101 +28,115 @@
 </header>
 
 <main id="main">
-  <div class="hero wrap">
-    <div class="intro">
+  <div class="top wrap">
+    <div class="intro" id="intro">
       <h1>Find what you want to eat.</h1>
       <p class="meta" id="summary">Loading the guide…</p>
-      <form class="search" id="search" role="search" autocomplete="off">
-        <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-        <input id="q" name="q" type="search" aria-label="Search places, dishes and streets" placeholder="Search places, dishes, streets" maxlength="120" spellcheck="false" disabled>
-      </form>
-      <div class="explore-row">
-        <button type="button" class="explore-open" id="explore-open" aria-haspopup="dialog" aria-controls="explore" aria-describedby="explore-hint" disabled>
-          <svg class="spark" aria-hidden="true" viewBox="0 0 16 16" focusable="false"><path d="M8 1.5 9.6 6.4 14.5 8 9.6 9.6 8 14.5 6.4 9.6 1.5 8 6.4 6.4Z" fill="currentColor"/></svg>Explore
-        </button>
-        <span class="explore-hint" id="explore-hint">by craving or mood</span>
-      </div>
     </div>
-
-    <nav class="chart" aria-labelledby="price-title">
-      <div class="chart-head">
-        <h2 class="label" id="price-title">Est. per person</h2>
-        <span class="median" id="median"></span>
-      </div>
-      <div class="bands" id="bands"></div>
-    </nav>
-
-    <div class="selects">
-      <span class="select-wrap">
-        <select id="city" aria-label="City" disabled><option value="">All cities</option></select>
-        <svg class="chevron" aria-hidden="true" viewBox="0 0 12 8" focusable="false"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-      </span>
-      <span class="select-wrap">
-        <select id="cuisine" aria-label="Cuisine" disabled><option value="">All cuisines</option></select>
-        <svg class="chevron" aria-hidden="true" viewBox="0 0 12 8" focusable="false"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-      </span>
-    </div>
+    <form class="search" id="search" role="search" autocomplete="off">
+      <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="q" name="q" type="search" aria-label="Search dishes, places and streets" placeholder="Dish, craving, place or street" maxlength="120" spellcheck="false" disabled>
+      <button type="button" class="search-clear" id="q-clear" data-act="unsearch" aria-label="Clear the search" hidden><svg class="x" aria-hidden="true" viewBox="0 0 10 10" focusable="false"><path d="M2 2l6 6M8 2l-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+      <ul class="suggest" id="suggest" aria-label="Kinds of food that match" hidden></ul>
+    </form>
   </div>
 
-  <div class="body wrap">
-    <aside class="sidebar" aria-label="Filters">
-      <nav class="facet" aria-labelledby="city-title">
-        <h2 class="facet-title" id="city-title">City</h2>
-        <ul class="facet-list" id="city-list"></ul>
-        <button type="button" class="facet-more" id="city-more" aria-controls="city-list" aria-expanded="false" hidden></button>
-      </nav>
-      <nav class="facet" aria-labelledby="cuisine-title">
-        <h2 class="facet-title" id="cuisine-title">Cuisine</h2>
-        <ul class="facet-list" id="cuisine-list"></ul>
-        <button type="button" class="facet-more" id="cuisine-more" aria-controls="cuisine-list" aria-expanded="false" hidden></button>
-      </nav>
-    </aside>
+  <section class="start wrap" id="start" aria-label="Pick what you want">
+    <div class="block">
+      <div class="block-head">
+        <h2 class="label" id="start-price">Price</h2>
+        <span class="block-note">one meal, per person</span>
+      </div>
+      <div class="tiers" role="group" aria-labelledby="start-price"></div>
+    </div>
+    <div class="block">
+      <h2 class="label" id="start-food">Food</h2>
+      <button type="button" class="food-line" data-act="food-open" aria-haspopup="dialog" aria-describedby="start-food-hint" disabled>
+        <span class="food-line-text">Any food</span><svg class="chevron" aria-hidden="true" viewBox="0 0 12 8" focusable="false"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      </button>
+      <p class="hint" id="start-food-hint">Pick a group like Asian, or one kind inside it like ramen.</p>
+    </div>
+    <div class="block">
+      <h2 class="label" id="start-moods">Or a mood</h2>
+      <div class="moods" role="group" aria-labelledby="start-moods"></div>
+    </div>
+    <button type="button" class="primary wide" id="start-show" data-act="show" disabled>Show restaurants</button>
+  </section>
+
+  <div class="browse wrap" id="browse" hidden>
+    <aside class="side" id="side" aria-label="Narrow the list"></aside>
 
     <section class="results" aria-labelledby="list-title" tabindex="-1" id="results-section">
-      <div class="results-head">
-        <h2 id="list-title" aria-live="polite">Loading…</h2>
-        <div class="head-tools">
-        <button type="button" class="menus-toggle" id="menus" aria-pressed="false" hidden>Checked menus</button>
+      <div class="chips" id="chips">
+        <button type="button" class="chip-button" id="chip-food" data-act="food-open" aria-haspopup="dialog"><span class="chip-text food-line-text">Any food</span><svg class="chevron" aria-hidden="true" viewBox="0 0 12 8" focusable="false"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button type="button" class="chip-button" id="chip-price" data-act="narrow-open" aria-haspopup="dialog"><span class="chip-text" id="chip-price-text">Any price</span><svg class="chevron" aria-hidden="true" viewBox="0 0 12 8" focusable="false"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button type="button" class="chip-button" id="chip-menus" data-act="menus" aria-label="Remove With a checked menu" hidden><span class="chip-text">Checked menu</span><svg class="x" aria-hidden="true" viewBox="0 0 10 10" focusable="false"><path d="M2 2l6 6M8 2l-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+      </div>
+      <div class="moods mood-bar" id="mood-bar" role="group" aria-label="Moods" hidden></div>
+
+      <h2 id="list-title" aria-live="polite">Loading…</h2>
+      <p class="list-sub" id="list-sub" hidden></p>
+
+      <div class="list-tools" id="list-tools">
+        <span class="position" id="position"></span>
         <span class="sort-wrap">
           <select id="sort" aria-label="Sort" disabled>
-            <option value="">Default order</option>
+            <option value="">Most details first</option>
             <option value="price">Lowest price</option>
             <option value="name">Name A to Z</option>
           </select>
           <svg class="chevron" aria-hidden="true" viewBox="0 0 12 8" focusable="false"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
         </span>
-        </div>
       </div>
 
-      <div class="active" id="active" hidden>
-        <ul class="active-list" id="active-list" aria-label="Active filters"></ul>
-        <button type="button" class="text-button" id="clear">Clear all</button>
-      </div>
-
-      <div class="list-head" aria-hidden="true">
+      <div class="list-head" id="list-head" aria-hidden="true">
         <span>Place</span>
         <span class="col-where">Where</span>
         <span class="col-listed">Listed today</span>
-        <span class="col-price">Est. per person</span>
+        <span class="col-price">Price</span>
       </div>
 
       <ol class="list" id="list"></ol>
 
       <div class="notice" id="notice" hidden>
         <p id="notice-text"></p>
-        <button type="button" class="secondary" id="notice-action"></button>
+        <button type="button" class="secondary" id="notice-action" data-act="notice"></button>
       </div>
 
       <div class="paging" id="paging" hidden>
-        <button type="button" class="primary" id="more">Show 20 more</button>
-        <span class="position" id="position"></span>
+        <p class="shown" id="shown"></p>
+        <div class="paging-buttons">
+          <button type="button" class="primary" id="more" data-act="more">Show more</button>
+          <button type="button" class="secondary" id="narrow-open" data-act="narrow-open" aria-haspopup="dialog">Narrow the list</button>
+        </div>
       </div>
+
+      <section class="widen" id="widen" aria-labelledby="widen-title" hidden>
+        <h2 class="label" id="widen-title">Widen the list</h2>
+        <ul class="widen-list" id="widen-list"></ul>
+      </section>
+
+      <section class="similar" id="similar" aria-labelledby="similar-title" hidden>
+        <div class="similar-card">
+          <p class="label">Similar dishes</p>
+          <h2 id="similar-title" aria-live="polite"></h2>
+          <p class="similar-text" id="similar-text"></p>
+          <button type="button" class="primary" id="similar-ask" data-act="similar">Find similar dishes</button>
+          <p class="similar-note" id="similar-note" hidden>Looking through checked menus…</p>
+          <div class="moods" id="similar-moods" role="group" aria-label="Moods" hidden></div>
+        </div>
+        <ol class="list" id="similar-list"></ol>
+      </section>
 
       <noscript><p class="noscript">This guide needs JavaScript to search. The full listing is at <a href="/api/restaurants">/api/restaurants</a>.</p></noscript>
 
       <section class="key" aria-labelledby="key-title">
-        <h2 class="label" id="key-title">What the notes mean</h2>
+        <h2 class="label" id="key-title">Key</h2>
         <dl>
+          <div>
+            <dt class="signs"><span class="vh">Two of four dollar signs</span><span aria-hidden="true">$$</span><span class="signs-off" aria-hidden="true">$$</span></dt>
+            <dd id="key-price">An estimate for one meal per person, before tax and tip.</dd>
+          </div>
           <div>
             <dt class="note quiet">Not recently confirmed</dt>
             <dd>Listed as operating, with no dated sign of service in the last 90 days.</dd>
@@ -203,42 +218,38 @@
   </div>
 </section>
 
-<dialog class="explore" id="explore" aria-labelledby="explore-title" aria-describedby="explore-lede">
-  <div class="explore-inner">
-    <div class="explore-head">
-      <h2 id="explore-title">Explore checked menus</h2>
-      <button type="button" class="explore-close" id="explore-close" aria-label="Close">
-        <svg class="x" aria-hidden="true" viewBox="0 0 10 10" focusable="false"><path d="M2 2l6 6M8 2l-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-      </button>
+<dialog class="sheet food" id="food" aria-labelledby="food-title">
+  <div class="sheet-head">
+    <h2 id="food-title">Food</h2>
+    <ul class="pills" id="food-pills" aria-label="Your food picks"></ul>
+    <button type="button" class="sheet-close" data-act="close" aria-label="Close"><svg class="x" aria-hidden="true" viewBox="0 0 10 10" focusable="false"><path d="M2 2l6 6M8 2l-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+  </div>
+  <div class="sheet-search">
+    <div class="search">
+      <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="food-q" type="search" aria-label="Type a food" aria-describedby="food-context" placeholder="Type a food, like ramen" maxlength="40" spellcheck="false" autocomplete="off">
     </div>
-    <p class="explore-lede" id="explore-lede">Looks across every checked menu item in the guide, apart from the filters on the page.</p>
+    <p class="sheet-context" id="food-context"></p>
+  </div>
+  <div class="food-split" id="food-split">
+    <ul class="food-groups" id="food-groups" aria-label="Food groups"></ul>
+    <div class="food-kinds" id="food-kinds"></div>
+  </div>
+  <div class="food-hits" id="food-hits" hidden></div>
+  <div class="sheet-foot">
+    <button type="button" class="primary wide" id="food-show" data-act="show">Show restaurants</button>
+  </div>
+</dialog>
 
-    <form class="explore-form" id="explore-form" autocomplete="off" novalidate>
-      <label for="explore-q">Describe a craving</label>
-      <div class="explore-field">
-        <input id="explore-q" type="text" maxlength="120" placeholder="warm and spicy for a cold night" spellcheck="false" aria-describedby="explore-examples explore-privacy explore-caveat">
-        <button type="submit" class="primary" id="explore-send">Find dishes</button>
-      </div>
-      <p class="explore-examples" id="explore-examples">Try “something crispy to share” or “algo dulce con canela”.</p>
-      <p class="explore-privacy" id="explore-privacy">Finding dishes for a phrase shares it with OpenAI.</p>
-      <p class="explore-local" id="explore-local" hidden>Phrases are matched by words in this guide’s menus, in English or Spanish. Nothing is sent to OpenAI.</p>
-      <p class="explore-caveat" id="explore-caveat">Suggestions are based on dishes only and do not verify ambience or dietary safety.</p>
-    </form>
-
-    <div class="explore-moods">
-      <h3 class="label" id="moods-title">Or pick a mood</h3>
-      <div class="moods" id="moods" role="group" aria-labelledby="moods-title" aria-describedby="moods-note">
-        <button type="button" class="mood" data-vibe="comfort">Comfort food</button>
-        <button type="button" class="mood" data-vibe="share">For sharing</button>
-        <button type="button" class="mood" data-vibe="sweet">Sweet tooth</button>
-        <button type="button" class="mood" data-vibe="date">Date night</button>
-        <button type="button" class="mood" data-vibe="brunch">Brunch</button>
-      </div>
-      <p class="explore-note" id="moods-note">Moods match dishes in this guide and send nothing to OpenAI.</p>
-    </div>
-
-    <p class="explore-status" id="explore-status" role="status"></p>
-    <div class="explore-results" id="explore-results"></div>
+<dialog class="sheet narrow" id="narrow" aria-labelledby="narrow-title">
+  <div class="sheet-head">
+    <h2 id="narrow-title">Narrow the list</h2>
+    <button type="button" class="sheet-close" data-act="close" aria-label="Close"><svg class="x" aria-hidden="true" viewBox="0 0 10 10" focusable="false"><path d="M2 2l6 6M8 2l-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+  </div>
+  <div class="sheet-body" id="narrow-body"></div>
+  <div class="sheet-foot">
+    <button type="button" class="primary wide" id="narrow-show" data-act="show">Show restaurants</button>
+    <button type="button" class="text-button" data-act="clear">Clear all</button>
   </div>
 </dialog>
 </body>

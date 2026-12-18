@@ -106,6 +106,7 @@ def summary(guide, today: date) -> dict:
     return {
         "updated": guide.updated,
         "today": today.isoformat(),
+        "limits": list(BAND_LIMITS),
         "bands": bands,
         "median": statistics.median(prices) if prices else None,
         "restaurants": records,

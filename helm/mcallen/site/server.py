@@ -38,6 +38,7 @@ if SITE_DIR not in sys.path:
 
 import catalog  # noqa: E402
 import discovery  # noqa: E402
+import foods  # noqa: E402
 import hours  # noqa: E402
 import place  # noqa: E402
 
@@ -146,6 +147,7 @@ SEGMENT_SPLIT = re.compile(r"[,.;:!?()\[\]/|&+]|\b(?:and|with|or|plus|y|con|o)\b
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/list.js": ("list.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/base.css": ("base.css", "text/css; charset=utf-8"),
     "/place.css": ("place.css", "text/css; charset=utf-8"),
@@ -510,12 +512,14 @@ class Guide:
             it["head"] = dish_head(it.pop("text"))
 
         name = fold(r.get("name")).strip()
-        segments = []
-        for key in ("cuisine", "description", "food"):
+
+        def phrases(key: str) -> list[list[str]]:
             text = fold(r.get(key))
             if len(name) >= 3:
                 text = text.replace(name, " | ")  # a place name never counts as a dish
-            segments += [words(s) for s in SEGMENT_SPLIT.split(text)]
+            return [s for s in (words(part) for part in SEGMENT_SPLIT.split(text)) if s]
+
+        dish_line = phrases("food")
         where = [fold(r.get(k)) for k in ("name", "street", "city")]
         # Words of a valid atmosphere note, kept apart from dishes and description phrases.
         atmosphere = place.atmosphere(r)
@@ -528,7 +532,8 @@ class Guide:
             "place": "\n".join(where),
             "place_words": frozenset(words("\n".join(where))),
             "loc": set(words(where[1] + " " + where[2])),
-            "segments": [s for s in segments if s],
+            "segments": phrases("cuisine") + phrases("description") + dish_line,
+            "dish_line": dish_line,
         }
 
     def match(self, rid: str, q: Query) -> tuple[bool, list[dict]]:
@@ -570,6 +575,39 @@ class Guide:
             ok, hits = self.match(r["id"], q)
             if ok:
                 out.append((r, hits))
+        return out
+
+    def serving(self, phrase: str) -> dict[str, dict | None]:
+        """Ids whose menu items, dish line, cuisine line or description name this food, each with its proof.
+
+        The same word rules as match(), without its other routes: a word in the
+        name, street, city or atmosphere note never counts, so a taphouse is not
+        a pho restaurant. A stated cooking method needs a menu item, as in match().
+
+        The proof is what a reader can be shown as the reason: the first matching
+        item with a row on the place page, else the first matching earlier sample,
+        else the dish line when it names the food. It is None when only the cuisine
+        line, the description or an item the place page leaves out names it.
+        """
+        q = Query(phrase)
+        out: dict[str, dict | None] = {}
+        for rid, ix in self.index.items():
+            hits = [it for it in ix["items"] if q.dish_hit(it, q.words)]
+            item = next((it for it in hits if it["anchor"]), None) or next((it for it in hits if it["kind"] == "sample"), None)
+            if item:
+                out[rid] = self.proof(item)
+            elif not q.methods and any(q.covers(seg, q.words) for seg in ix["dish_line"]):
+                out[rid] = {"from": "note"}
+            elif hits or (not q.methods and any(q.covers(seg, q.words) for seg in ix["segments"])):
+                out[rid] = None
+        return out
+
+    @staticmethod
+    def proof(it: dict) -> dict:
+        """One menu item as the reason a place serves a food. A checked item links to its row on the place page."""
+        out = {"from": it["kind"], "dish": it["dish"], "price": it["price"]}
+        if it["anchor"]:
+            out["anchor"] = it["anchor"]
         return out
 
     @staticmethod
@@ -888,8 +926,11 @@ class App:
             if day != self._day:
                 summary = catalog.summary(self.guide, day)
                 summary["explore"] = self.explore_live
+                summary["food"], picks, proofs = foods.assign(self.guide, summary["restaurants"])
                 for it in summary["restaurants"]:
                     it["menuCount"] = self.guide.index[it["id"]]["menu_count"]
+                    it["kinds"] = picks[it["id"]]
+                    it["proof"] = proofs.get(it["id"], {})
                 body = json.dumps(summary, ensure_ascii=False, separators=(",", ":")).encode()
                 self._summary = summary
                 self._guide_json = Asset(body, "application/json; charset=utf-8")
