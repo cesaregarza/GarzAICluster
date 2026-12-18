@@ -198,6 +198,16 @@ p, h1, h2, h3 { margin: 0; }
   border-color: var(--vt-text);
   color: var(--vt-page);
 }
+.jump {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 6px;
+  font-weight: 500;
+  font-size: 13.5px;
+  text-underline-offset: 0.25em;
+}
 
 /* ---- body columns ---------------------------------------------------------- */
 /* On the phone the two columns dissolve into one stack in reading order. */
@@ -410,6 +420,39 @@ p, h1, h2, h3 { margin: 0; }
   font-family: var(--vt-mono);
   font-weight: 400;
   font-size: 11.5px;
+  color: var(--vt-muted);
+}
+#h-menus { scroll-margin-top: 16px; }
+
+/* Each checked row links to its source. A row reached by its anchor is marked and names its source. */
+.checked tr { scroll-margin-top: 30vh; }
+.checked .src { padding-left: 12px; }
+.checked .src a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  font-family: var(--vt-sans);
+  font-weight: 400;
+  font-size: 12.5px;
+  color: var(--vt-muted);
+  text-underline-offset: 0.22em;
+}
+.row-meta { display: none; }
+.checked tr:target > * {
+  background: var(--vt-field);
+  background: color-mix(in srgb, var(--vt-accent-fill) 10%, transparent);
+}
+.checked tr:target th {
+  padding-left: 12px;
+  box-shadow: inset 3px 0 0 var(--vt-accent-fill);
+}
+.checked tr:target .src { padding-right: 8px; }
+.checked tr:target .row-meta {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--vt-mono);
+  font-size: 11.5px;
+  line-height: 1.4;
   color: var(--vt-muted);
 }
 

@@ -6,9 +6,10 @@ Usage
     promote.py --check /absolute/path/to/valley-table FULL_40_LOWERCASE_COMMIT_SHA
 
 Every file is read as a Git blob from the named commit, never from a worktree.
-All paths are validated before anything is written. SOURCE is written last.
-With --check nothing is written and the exit status is 1 when the chart copy
-differs from the commit or SOURCE names another revision.
+All paths are validated before anything is written. An optional file that the
+commit lacks is removed from the chart, so no stale copy ships. SOURCE is
+written last. With --check nothing is written and the exit status is 1 when the
+chart copy differs from the commit or SOURCE names another revision.
 """
 
 import argparse
@@ -27,6 +28,7 @@ ALLOWED = (
     "site/base.css",
     "site/catalog.py",
     "site/data.json",
+    "site/discovery.py",
     "site/favicon.svg",
     "site/geist-mono.woff2",
     "site/geist.woff2",
@@ -34,11 +36,14 @@ ALLOWED = (
     "site/index.html",
     "site/place.css",
     "site/place.py",
+    "site/semantic.py",
     "site/server.py",
     "site/style.css",
     "licenses/LICENSE-geist-mono.txt",
     "licenses/LICENSE-geist.txt",
 )
+# Copied when the commit has them, removed from the chart when it does not.
+OPTIONAL = ("site/menu.idx",)
 FILE_MODES = {"100644", "100755"}
 
 
@@ -70,14 +75,16 @@ def git(repo, *args):
 
 
 def read_commit(repo, sha):
-    """Return {path: bytes} for every allowlisted path, fully validated."""
+    """Return {path: bytes} for every allowlisted path present, fully validated."""
     resolved = git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{sha}^{{commit}}")
     if resolved.decode("ascii", "replace").strip() != sha:
         raise PromoteError(f"{sha} is not a commit in {repo}")
     files = {}
-    for path in ALLOWED:
+    for path in ALLOWED + OPTIONAL:
         listing = git(repo, "ls-tree", "-z", "--full-tree", sha, "--", path)
         entries = [e for e in listing.split(b"\0") if e]
+        if not entries and path in OPTIONAL:
+            continue
         if len(entries) != 1:
             raise PromoteError(f"{path} is missing at {sha}")
         meta, _, name = entries[0].partition(b"\t")
@@ -133,7 +140,7 @@ def extras():
         if base.is_dir():
             for entry in sorted(base.iterdir()):
                 rel = f"{folder}/{entry.name}"
-                if rel not in ALLOWED and entry.name != "__pycache__":
+                if rel not in ALLOWED + OPTIONAL and entry.name != "__pycache__":
                     found.append(rel)
     return found
 
@@ -152,7 +159,8 @@ def main(argv=None):
         if not SHA_RE.fullmatch(args.sha):
             raise PromoteError(f"{args.sha!r} is not a full 40 character lowercase SHA")
         files = read_commit(repo, args.sha)
-        dests = {path: target(path) for path in files}
+        dests = {path: target(path) for path in ALLOWED + OPTIONAL}
+        stale = [path for path in OPTIONAL if path not in files and dests[path].exists()]
         source = target("SOURCE")
         pinned = (args.sha + "\n").encode("ascii")
 
@@ -166,6 +174,7 @@ def main(argv=None):
                     problems.append(f"{path} is missing")
                 elif dest.read_bytes() != body:
                     problems.append(f"{path} differs")
+            problems.extend(f"{path} is stale, the commit does not have it" for path in stale)
             problems.extend(f"{rel} is not in the allowlist" for rel in extras())
             for problem in problems:
                 print(problem, file=sys.stderr)
@@ -176,6 +185,10 @@ def main(argv=None):
 
         for path, body in files.items():
             write_atomic(dests[path], body)
+        for path in stale:
+            # target() rejected symlinks, so this removes only a regular file.
+            dests[path].unlink()
+            print(f"removed stale {path}", file=sys.stderr)
         write_atomic(source, pinned)
         for rel in extras():
             print(f"warning, {rel} is not in the allowlist and was left in place", file=sys.stderr)

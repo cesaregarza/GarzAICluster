@@ -35,6 +35,12 @@
         <svg class="search-icon" aria-hidden="true" viewBox="0 0 24 24" focusable="false"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5 21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <input id="q" name="q" type="search" aria-label="Search places, dishes and streets" placeholder="Search places, dishes, streets" maxlength="120" spellcheck="false" disabled>
       </form>
+      <div class="explore-row">
+        <button type="button" class="explore-open" id="explore-open" aria-haspopup="dialog" aria-controls="explore" aria-describedby="explore-hint" disabled>
+          <svg class="spark" aria-hidden="true" viewBox="0 0 16 16" focusable="false"><path d="M8 1.5 9.6 6.4 14.5 8 9.6 9.6 8 14.5 6.4 9.6 1.5 8 6.4 6.4Z" fill="currentColor"/></svg>Explore
+        </button>
+        <span class="explore-hint" id="explore-hint">by craving or mood</span>
+      </div>
     </div>
 
     <nav class="chart" aria-labelledby="price-title">
@@ -74,6 +80,8 @@
     <section class="results" aria-labelledby="list-title" tabindex="-1" id="results-section">
       <div class="results-head">
         <h2 id="list-title" aria-live="polite">Loading…</h2>
+        <div class="head-tools">
+        <button type="button" class="menus-toggle" id="menus" aria-pressed="false" hidden>Checked menus</button>
         <span class="sort-wrap">
           <select id="sort" aria-label="Sort" disabled>
             <option value="">Default order</option>
@@ -82,6 +90,7 @@
           </select>
           <svg class="chevron" aria-hidden="true" viewBox="0 0 12 8" focusable="false"><path d="M1 1l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
         </span>
+        </div>
       </div>
 
       <div class="active" id="active" hidden>
@@ -193,5 +202,44 @@
     <p>The same data is available as one JSON file at <a href="/api/restaurants">/api/restaurants</a>.</p>
   </div>
 </section>
+
+<dialog class="explore" id="explore" aria-labelledby="explore-title" aria-describedby="explore-lede">
+  <div class="explore-inner">
+    <div class="explore-head">
+      <h2 id="explore-title">Explore checked menus</h2>
+      <button type="button" class="explore-close" id="explore-close" aria-label="Close">
+        <svg class="x" aria-hidden="true" viewBox="0 0 10 10" focusable="false"><path d="M2 2l6 6M8 2l-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <p class="explore-lede" id="explore-lede">Looks across every checked menu item in the guide, apart from the filters on the page.</p>
+
+    <form class="explore-form" id="explore-form" autocomplete="off" novalidate>
+      <label for="explore-q">Describe a craving</label>
+      <div class="explore-field">
+        <input id="explore-q" type="text" maxlength="120" placeholder="warm and spicy for a cold night" spellcheck="false" aria-describedby="explore-examples explore-privacy explore-caveat">
+        <button type="submit" class="primary" id="explore-send">Find dishes</button>
+      </div>
+      <p class="explore-examples" id="explore-examples">Try “something crispy to share” or “algo dulce con canela”.</p>
+      <p class="explore-privacy" id="explore-privacy">Finding dishes for a phrase shares it with OpenAI.</p>
+      <p class="explore-local" id="explore-local" hidden>Phrases are matched by words in this guide’s menus, in English or Spanish. Nothing is sent to OpenAI.</p>
+      <p class="explore-caveat" id="explore-caveat">Suggestions are based on dishes only and do not verify ambience or dietary safety.</p>
+    </form>
+
+    <div class="explore-moods">
+      <h3 class="label" id="moods-title">Or pick a mood</h3>
+      <div class="moods" id="moods" role="group" aria-labelledby="moods-title" aria-describedby="moods-note">
+        <button type="button" class="mood" data-vibe="comfort">Comfort food</button>
+        <button type="button" class="mood" data-vibe="share">For sharing</button>
+        <button type="button" class="mood" data-vibe="sweet">Sweet tooth</button>
+        <button type="button" class="mood" data-vibe="date">Date night</button>
+        <button type="button" class="mood" data-vibe="brunch">Brunch</button>
+      </div>
+      <p class="explore-note" id="moods-note">Moods match dishes in this guide and send nothing to OpenAI.</p>
+    </div>
+
+    <p class="explore-status" id="explore-status" role="status"></p>
+    <div class="explore-results" id="explore-results"></div>
+  </div>
+</dialog>
 </body>
 </html>

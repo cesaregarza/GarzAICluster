@@ -1,5 +1,6 @@
 # mcallen.garz.ai serves Valley Table. The app (site/server.py) and its files
-# (site/*.html, *.css, *.js, *.svg, data.json) ship in ConfigMaps built from
+# (site/*.html, *.css, *.js, *.svg, data.json, and the optional menu.idx index)
+# ship in ConfigMaps built from
 # this chart, so changing any of them rolls the pod through a checksum.
 replicaCount: 1
 
@@ -16,6 +17,15 @@ site:
   publicUrl: https://mcallen.garz.ai
   # Browser Origins accepted on POST /mcp. Requests without Origin are allowed.
   allowedOrigins: https://mcallen.garz.ai
+
+# Live phrase search in Explore. On; local mood presets work either way. It needs
+# site/menu.idx in the promoted app commit (render fails otherwise) and the
+# Secret mcallen-embeddings with key api-key already in the namespace before
+# deploy. The pod reads only that key as a file. Never put key material here.
+# Set false to turn off only live embeddings; local phrase search and mood
+# presets stay available.
+semantic:
+  enabled: true
 
 service:
   port: 80

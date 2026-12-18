@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Valley Table web service.
 
-Serves the guide, its data file and a stateless, read-only MCP endpoint
-(streamable HTTP transport, JSON replies only). Standard library only.
+Serves the guide, its data file, a stateless, read-only MCP endpoint
+(streamable HTTP transport, JSON replies only) and the Explore dish search.
+Standard library only.
 
-Every served file comes from a fixed allowlist and is read once at startup.
-After that the process touches neither the filesystem nor the network.
+Every served file comes from a fixed allowlist and is read once at startup,
+as are the Explore index and key. After that the process reads no files. Its
+only outbound network use is Explore: a phrase a visitor submits from this
+site is sent to OpenAI for an embedding, when a key and a valid index are
+configured. Mood buttons, ordinary search, place pages and MCP stay local.
 """
 
 from __future__ import annotations
@@ -33,6 +37,7 @@ if SITE_DIR not in sys.path:
     sys.path.insert(0, SITE_DIR)
 
 import catalog  # noqa: E402
+import discovery  # noqa: E402
 import hours  # noqa: E402
 import place  # noqa: E402
 
@@ -49,6 +54,16 @@ MAX_OFFSET = 100_000
 MAX_TOKENS = 12
 MAX_MATCHES = 3
 MAX_QUERY = 200
+
+# POST /api/explore takes exactly one of {"query": "1 to 120 characters"} or {"vibe": key}.
+# A query may add "local": true to keep it off the paid provider.
+EXPLORE_BODY = 2048
+MAX_EXPLORE = 120
+EXPLORE_LIMIT = 12
+VIBES = ("comfort", "share", "sweet", "date", "brunch")
+EXPLORE_STATUS = ("ok", "local", "unavailable", "limited")
+# Control characters, lone surrogates and line or paragraph separators are refused.
+UNPRINTABLE = frozenset({"Cc", "Cs", "Zl", "Zp"})
 
 # Optional "menus" groups on a record. Anything outside these values reads as unknown.
 METHODS = ("fried", "grilled", "smoked", "baked", "roasted", "steamed", "boiled", "raw")
@@ -155,7 +170,9 @@ SECURITY_HEADERS = {
     "Strict-Transport-Security": "max-age=31536000",
 }
 
-ACTIVITY_RANK = {"recent": 0, "indirect": 1, "unknown": 2}
+POST_ONLY = ("/mcp", "/api/explore")
+
+ACTIVITY_RANK ={"recent": 0, "indirect": 1, "unknown": 2}
 
 NOTES = (
     "Baton coordinates research agents that check restaurant sites, menus and dated "
@@ -375,8 +392,10 @@ def has_run(hay: list[str], needle: list[str]) -> bool:
 class Query:
     """A search string split into stated cooking methods, food concepts and other words."""
 
-    def __init__(self, text: str):
-        toks = words(fold(text))[:MAX_TOKENS]
+    def __init__(self, text: str, limit: int | None = MAX_TOKENS):
+        # Ordinary search and MCP keep the first MAX_TOKENS words. Explore, whose
+        # phrase the server already bounds, passes limit=None to read all of it.
+        toks = words(fold(text))[:limit]
         self.tokens = toks
         self.methods: set[str] = set()
         self.concepts: list[str] = []
@@ -429,6 +448,8 @@ class Asset:
 class Guide:
     """Loaded data plus the read-only search used by MCP."""
 
+    query_type = Query  # for callers that parse phrases as find() does without importing this module
+
     def __init__(self, data: dict, public_url: str):
         restaurants = data.get("restaurants") if isinstance(data, dict) else None
         if not isinstance(restaurants, list):
@@ -463,11 +484,14 @@ class Guide:
         items = []
         seen = set()
         for g in menus:
+            # Rows on the place page carry an anchor. A source the page refuses has no row there.
+            shown = place.safe_url(g["source"]) is not None
             for it in g["items"]:
                 text = fold(it["dish"])
                 seen.add(" ".join(words(text)))
-                items.append({**it, "channel": g["channel"], "source": g["source"],
-                              "checked": g["checked"], "kind": "menu", "text": text})
+                anchor = place.item_anchor(g["source"], g["channel"], it["dish"]) if shown else None
+                items.append({**it, "channel": g["channel"], "source": g["source"], "checked": g["checked"],
+                              "kind": "menu", "anchor": anchor, "text": text})
         for m in r.get("menu") or []:
             dish = m.get("dish") if isinstance(m, dict) else None
             if not isinstance(dish, str) or not dish.strip():
@@ -476,7 +500,8 @@ class Guide:
             if " ".join(words(text)) in seen:
                 continue  # the same dish is already in a checked menu group
             items.append({"dish": dish.strip(), "price": item_price(m.get("price")), "methods": [],
-                          "channel": None, "source": None, "checked": None, "kind": "sample", "text": text})
+                          "channel": None, "source": None, "checked": None, "kind": "sample",
+                          "anchor": None, "text": text})
         for it in items:
             it["toks"] = words(it["text"])
             it["head"] = dish_head(it.pop("text"))
@@ -488,13 +513,14 @@ class Guide:
             if len(name) >= 3:
                 text = text.replace(name, " | ")  # a place name never counts as a dish
             segments += [words(s) for s in SEGMENT_SPLIT.split(text)]
-        place = [fold(r.get(k)) for k in ("name", "street", "city")]
+        where = [fold(r.get(k)) for k in ("name", "street", "city")]
         return {
             "items": items,
             "menu_items": sum(len(g["items"]) for g in menus),
+            "menu_count": sum(1 for it in items if it["anchor"]),
             "name": words(name),
-            "place": "\n".join(place),
-            "loc": set(words(place[1] + " " + place[2])),
+            "place": "\n".join(where),
+            "loc": set(words(where[1] + " " + where[2])),
             "segments": [s for s in segments if s],
         }
 
@@ -523,8 +549,8 @@ class Guide:
         ok = bool(hits) or any(q.covers(seg, dish) for seg in ix["segments"])
         return ok or by_name, hits
 
-    def find(self, query: str, keep=None) -> list[tuple[dict, list[dict]]]:
-        q = Query(query)
+    def find(self, query: str, keep=None, *, limit: int | None = MAX_TOKENS) -> list[tuple[dict, list[dict]]]:
+        q = Query(query, limit)
         out = []
         for r in self.ordered:
             if keep is not None and not keep(r):
@@ -538,6 +564,14 @@ class Guide:
     def public_match(it: dict) -> dict:
         return {k: it[k] for k in ("dish", "price", "methods", "channel", "source", "checked", "kind")}
 
+    @staticmethod
+    def web_match(it: dict) -> dict:
+        """A match for the page. A checked item also links to its row on the place page."""
+        out = Guide.public_match(it)
+        if it["anchor"]:
+            out["anchor"] = it["anchor"]
+        return out
+
     def query_matches(self, query: str) -> dict:
         """Ids matching a query, in guide order, with a few matching items each. Used by the page."""
         found = self.find(query)
@@ -546,7 +580,7 @@ class Guide:
             "total": len(found),
             "ids": [r["id"] for r, _ in found],
             "matches": {
-                r["id"]: {"count": len(hits), "items": [self.public_match(h) for h in hits[:MAX_MATCHES]]}
+                r["id"]: {"count": len(hits), "items": [self.web_match(h) for h in hits[:MAX_MATCHES]]}
                 for r, hits in found
                 if hits
             },
@@ -665,6 +699,57 @@ def _int_arg(args: dict, key: str, default: int, minimum: int) -> int:
     return value
 
 
+def _unique_keys(pairs: list) -> dict:
+    if len({k for k, _ in pairs}) != len(pairs):
+        raise ValueError("duplicate key")
+    return dict(pairs)
+
+
+def _no_constant(name: str):
+    raise ValueError("non-finite number")
+
+
+def explore_request(raw: bytes) -> dict | None:
+    """Explorer arguments from a POST /api/explore body, or None when it is not exactly one valid request."""
+    try:
+        msg = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_keys, parse_constant=_no_constant)
+    except (ValueError, RecursionError):  # UnicodeDecodeError is a ValueError
+        return None
+    if not isinstance(msg, dict):
+        return None
+    # Only the JSON literal true counts; 1, "true" or null are refused, never read as paid.
+    local = "query" in msg and "local" in msg
+    if local and msg.pop("local") is not True:
+        return None
+    if len(msg) != 1:
+        return None
+    (key, value), = msg.items()
+    if not isinstance(value, str):
+        return None
+    if key == "vibe":
+        return {"vibe": value} if value in VIBES else None
+    if key != "query" or any(unicodedata.category(c) in UNPRINTABLE for c in value):
+        return None
+    query = value.strip()
+    if not 1 <= len(query) <= MAX_EXPLORE:
+        return None
+    return {"query": query, "local": True} if local else {"query": query}
+
+
+def explore_reply(result: object) -> bytes:
+    """The JSON reply for an explorer result. Anything off contract reads as unavailable."""
+    if isinstance(result, dict) and result.get("status") in EXPLORE_STATUS:
+        direct, related = result.get("direct"), result.get("related")
+        if isinstance(direct, list) and isinstance(related, list):
+            payload = {"direct": direct[:EXPLORE_LIMIT], "related": related[:EXPLORE_LIMIT],
+                       "status": result["status"]}
+            try:
+                return json.dumps(payload, separators=(",", ":"), allow_nan=False).encode()
+            except (TypeError, ValueError, RecursionError):
+                pass
+    return b'{"direct":[],"related":[],"status":"unavailable"}'
+
+
 def rpc_error(rid, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": message}}
 
@@ -763,6 +848,16 @@ class App:
         self.guide = Guide(data, public_url)
         self.mcp = MCP(self.guide)
         self.origins = frozenset(o.rstrip("/") for o in origins if o)
+        # Explore is only for pages served from the public origin, never from another
+        # allowed origin, and never judged by Host or forwarded headers.
+        parts = urlsplit(self.guide.public_url)
+        self.public_origin = "%s://%s" % (parts.scheme, parts.netloc.lower())
+        try:
+            self.explorer = discovery.Explorer(self.guide, root)
+        except Exception as exc:  # a bad index or key turns Explore off, not the site
+            sys.stderr.write("explore off: %s\n" % type(exc).__name__)
+            self.explorer = None
+        self.explore_live = self.explorer is not None and self.explorer.available is True
         self._lock = threading.Lock()
         self._day = None  # the local date the cached pages below were built for
         self._summary: dict = {}
@@ -776,6 +871,9 @@ class App:
         with self._lock:
             if day != self._day:
                 summary = catalog.summary(self.guide, day)
+                summary["explore"] = self.explore_live
+                for it in summary["restaurants"]:
+                    it["menuCount"] = self.guide.index[it["id"]]["menu_count"]
                 body = json.dumps(summary, ensure_ascii=False, separators=(",", ":")).encode()
                 self._summary = summary
                 self._guide_json = Asset(body, "application/json; charset=utf-8")
@@ -865,7 +963,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self._path()
         if path == "/healthz":
             return self.send(200, b"ok\n", "text/plain; charset=utf-8", {"Cache-Control": "no-store"})
-        if path == "/mcp":
+        if path in POST_ONLY:
             return self.send(405, b"Use POST\n", "text/plain; charset=utf-8", {"Allow": "POST"})
         if path == "/api/search":
             return self.search()
@@ -899,26 +997,65 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": "Give one q of at most %d characters" % MAX_QUERY})
         return self.send_json(200, self.app.guide.query_matches(query))
 
-    def do_POST(self):
-        if self._path() != "/mcp":
-            return self.send(404, b"Not found\n", "text/plain; charset=utf-8")
-        # Size checks come first. A bounded body is then read in full so a rejection
-        # below never leaves unread bytes that would reset the connection.
+    def _body(self, limit: int, fail) -> bytes | None:
+        """The request body, or None after fail(status, message) has answered.
+
+        Size checks come first. A bounded body is then read in full so a rejection
+        after this never leaves unread bytes that would reset the connection.
+        """
         length = self.headers.get("Content-Length")
         if length is None or self.headers.get("Transfer-Encoding"):
             self.close_connection = True
-            return self.send_json(411, rpc_error(None, -32600, "Content-Length required"))
+            fail(411, "Content-Length required")
+            return None
         try:
             size = int(length)
         except ValueError:
             size = -1
-        if size < 0:
+        if size < 0 or size > limit:
             self.close_connection = True
-            return self.send_json(400, rpc_error(None, -32600, "Invalid Content-Length"))
-        if size > MAX_BODY:
-            self.close_connection = True
-            return self.send_json(413, rpc_error(None, -32600, "Request body too large"))
-        raw = self.rfile.read(size)
+            fail(400 if size < 0 else 413, "Invalid Content-Length" if size < 0 else "Request body too large")
+            return None
+        return self.rfile.read(size)
+
+    def explore(self):
+        """POST /api/explore from a page of this site, with one query or one vibe."""
+        def fail(status, message):
+            self.send_json(status, {"error": message})
+
+        raw = self._body(EXPLORE_BODY, fail)
+        if raw is None:
+            return
+        if self.path != "/api/explore":
+            return fail(400, "No query string")
+        # Only a same-origin page may spend a paid lookup. Browsers always send Origin on POST.
+        origins = self.headers.get_all("Origin") or []
+        site = self.headers.get("Sec-Fetch-Site")
+        if origins != [self.app.public_origin] or site not in (None, "same-origin"):
+            return fail(403, "Origin not allowed")
+        ctype = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        if ctype != "application/json":
+            return fail(415, "Content-Type must be application/json")
+        args = explore_request(raw)
+        if args is None:
+            return fail(400, "Send one query of 1 to %d characters or one known vibe" % MAX_EXPLORE)
+        result = None
+        if self.app.explorer is not None:
+            try:
+                result = self.app.explorer.explore(**args)
+            except Exception as exc:  # the visitor still gets an answer
+                self.log_message("explore error %s", type(exc).__name__)
+        self.send(200, explore_reply(result), "application/json", {"Cache-Control": "no-store"})
+
+    def do_POST(self):
+        path = self._path()
+        if path == "/api/explore":
+            return self.explore()
+        if path != "/mcp":
+            return self.send(404, b"Not found\n", "text/plain; charset=utf-8")
+        raw = self._body(MAX_BODY, lambda status, message: self.send_json(status, rpc_error(None, -32600, message)))
+        if raw is None:
+            return
         origin = self.headers.get("Origin")
         if origin is not None and origin.rstrip("/") not in self.app.origins:
             return self.send_json(403, rpc_error(None, -32600, "Origin not allowed"))
@@ -943,7 +1080,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(status, body, "application/json", {"Cache-Control": "no-store"})
 
     def _not_allowed(self):
-        allow = "POST" if self._path() == "/mcp" else "GET, HEAD"
+        allow = "POST" if self._path() in POST_ONLY else "GET, HEAD"
         self.send(405, b"Method not allowed\n", "text/plain; charset=utf-8", {"Allow": allow})
 
     do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _not_allowed
