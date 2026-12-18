@@ -34,6 +34,7 @@ import time
 import unicodedata
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import NamedTuple
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 # The page modules sit beside this file. Python -I leaves the script directory off
@@ -109,6 +110,8 @@ CONCEPTS = {
     "cheeseburger": ("cheeseburger", "cheeseburgers"),
     "fish": ("fish", "pescado", "pescados"),
     "taco": ("taco", "tacos"),
+    "pizza": ("pizza", "pizzas"),
+    "sandwich": ("sandwich", "sandwiches"),
     "pork": ("pork", "cerdo", "puerco"),
     "rice": ("rice", "arroz"),
     "potato": ("potato", "potatoes", "papa", "papas"),
@@ -117,6 +120,11 @@ CONCEPTS = {
     "cheese": ("cheese", "cheeses", "queso", "quesos"),
 }
 SYNONYMS = {w: c for c, words in CONCEPTS.items() for w in words}
+# Other dishes already named by the selector or Explore can coincide with a
+# partial restaurant name ("ramen" in "Ramen Bar"). Such a name may still be
+# found in ordinary search, but it cannot establish that the dish is on a menu.
+DISH_NAMES = {discovery.stem(term) for kind in foods.KINDS.values() for term in kind.search}
+DISH_NAMES.update(discovery.stem(term) for family in discovery.FOODS.values() for term in family)
 # A broad word also finds its narrower kinds ("burger" finds a cheeseburger), never the reverse.
 NARROWER = {"burger": ("cheeseburger",), "potato": ("fries",)}
 # A wings dish counts as chicken unless it says it is made from something else.
@@ -129,6 +137,15 @@ MODIFIERS = frozenset(
 # Foods that stay the food before such a word ("queso dip", "cheese sauce").
 NO_FLAVOR = frozenset({"cheese"})
 STOPWORDS = frozenset("a an the of with and or w in on for de del la las el los con y en al o".split())
+LOCATION_JOINERS = frozenset(("in", "on", "en"))
+# Shorten address words only in the street field or next to a street name in a query.
+# In particular, the W of a street must survive even though "w" can mean "with".
+DIRECTIONS = {"north": "n", "south": "s", "east": "e", "west": "w"}
+SUFFIXES = {
+    "street": "st", "road": "rd", "avenue": "ave", "boulevard": "blvd", "drive": "dr",
+    "lane": "ln", "highway": "hwy", "expressway": "expy", "parkway": "pkwy", "court": "ct",
+}
+STREET_WORDS = DIRECTIONS | SUFFIXES
 # A parenthesis that starts with a count, such as "(6 wings)" or "(1/2 lb)", is part of the dish.
 COUNT_PAREN = re.compile(r"[(\[]\s*(\d[^)\]]*)[)\]]")
 # The head of a dish is its main food, the text before the first side, add-on or
@@ -417,17 +434,47 @@ def has_run(hay: list[str], needle: list[str]) -> bool:
     return n > 0 and any(hay[i : i + n] == needle for i in range(len(hay) - n + 1))
 
 
+def street_parts(toks: list[str]) -> list[str]:
+    return [STREET_WORDS.get(t, t) for t in toks]
+
+
 class Query:
     """A search string split into stated cooking methods, food concepts and other words."""
 
-    def __init__(self, text: str, limit: int | None = MAX_TOKENS):
+    def __init__(self, text: str, limit: int | None = MAX_TOKENS, *, cities=(), street_names=()):
         # Ordinary search and MCP keep the first MAX_TOKENS words. Explore, whose
         # phrase the server already bounds, passes limit=None to read all of it.
-        toks = words(fold(text))[:limit]
+        raw = words(fold(text))
+        self.name_key = "".join(raw)
+        toks = raw[:limit]
+        # A state suffix belongs to a known city only. Texas is also a word in
+        # restaurant names, street names and dishes.
+        end = toks[:-1] if toks and toks[-1] in ("tx", "texas") else toks
+        self.city = next((c for c in cities if end[-len(c):] == c), None)
+        name = []
+        explicit_city = False
+        if self.city:
+            toks = end
+            name = toks[:-len(self.city)]
+            if name and name[-1] in LOCATION_JOINERS:
+                explicit_city = name[-1] in ("in", "en")
+                name = name[:-1]
+        # Require adjacent address words, so Suite N cannot satisfy N Main St.
+        # Only rewrite those positions, preserving "street tacos on Main Street"
+        # and leaving the city ("South Padre Island") out of street parsing.
+        parts = street_parts(toks[:-len(self.city)] if self.city else toks)
+        self.street = set()
+        for i, (a, b) in enumerate(zip(parts, parts[1:])):
+            if ((a in DIRECTIONS.values() and b in street_names)
+                    or (a in street_names and b in SUFFIXES.values())
+                    or (a in ("expy", "hwy") and b.isdigit())):
+                self.street.add((a, b))
+                toks[i:i + 2] = a, b
         self.tokens = toks
         self.methods: set[str] = set()
         self.concepts: list[str] = []
         self.words: list[str] = []
+        distinctive_name = False
         i = 0
         while i < len(toks):
             for phrase, method in METHOD_PHRASES:
@@ -444,6 +491,11 @@ class Query:
                         self.concepts.append(concept)
                 elif t not in STOPWORDS and t not in self.words:
                     self.words.append(t)
+                    if i <= len(name):
+                        distinctive_name = True
+        # Only words before the city and outside food or method phrases can
+        # identify a business. A method-bearing name needs an explicit in/en.
+        self.local_name_key = "".join(name) if distinctive_name and (not self.methods or explicit_city) else ""
         self.empty = not (self.methods or self.concepts or self.words)
 
     def covers(self, toks: list[str], dish_words: list[str]) -> bool:
@@ -461,6 +513,14 @@ class Query:
 
 class ToolError(Exception):
     """Invalid tool input, reported to the client as isError."""
+
+
+class Match(NamedTuple):
+    """Place and exact-name evidence are independent of menu evidence."""
+    matched: bool
+    items: list[dict]
+    place: bool = False
+    exact: bool = False
 
 
 class Asset:
@@ -504,6 +564,9 @@ class Guide:
         self.ordered = ordered
         self.index = {r["id"]: self._index(r) for r in ordered}
         self.cities = sorted({str(r.get("city") or "") for r in ordered} - {""})
+        self.city_names = sorted([words(fold(c)) for c in self.cities], key=len, reverse=True)
+        self.street_names = {w for ix in self.index.values() for pair in ix["street"] for w in pair}
+        self.street_names.difference_update(DIRECTIONS.values(), STOPWORDS)
 
     @staticmethod
     def _index(r: dict) -> dict:
@@ -543,7 +606,11 @@ class Guide:
             return [s for s in (words(part) for part in SEGMENT_SPLIT.split(text)) if s]
 
         dish_line = phrases("food")
-        where = [fold(r.get(k)) for k in ("name", "street", "city")]
+        where = [fold(r.get(k)) for k in ("name", "brand", "street", "city")]
+        names = [words(n) for n in where[:2] if n]
+        street, city = street_parts(words(where[2])), words(where[3])
+        where[2] = " ".join(street)
+        loc = set(street + city)
         # Words of a valid atmosphere note, kept apart from dishes and description phrases.
         atmosphere = place.atmosphere(r)
         return {
@@ -551,35 +618,64 @@ class Guide:
             "items": items,
             "menu_items": sum(len(g["items"]) for g in menus),
             "menu_count": sum(1 for it in items if it["anchor"]),
-            "name": words(name),
+            "names": names,
+            "name_keys": {"".join(n) for n in names if n},
+            "street": set(zip(street, street[1:])),
+            "city": city,
             "place": "\n".join(where),
-            "place_words": frozenset(words("\n".join(where))),
-            "loc": set(words(where[1] + " " + where[2])),
+            "place_words": loc.union(*names),
+            "loc": loc,
             "segments": phrases("cuisine") + phrases("description") + dish_line,
             "dish_line": dish_line,
         }
 
     def match(self, rid: str, q: Query) -> tuple[bool, list[dict]]:
         """Whether a record matches, with the menu items that show why."""
+        result = self._match(rid, q)
+        return result.matched, result.items
+
+    def _match(self, rid: str, q: Query) -> Match:
+        """Whether a record matches, distinguishing a place from a matching dish."""
         ix = self.index[rid]
+        # Food and method words alone still require dish evidence, even at a
+        # restaurant named "Fried Wings". A name match never invents a menu hit.
+        exact = bool(q.words) and q.name_key in ix["name_keys"]
+        if not exact:
+            if q.city and q.city != ix["city"]:
+                return Match(False, [])
+            # A full name before the city can itself contain a street or method.
+            if q.local_name_key in ix["name_keys"]:
+                return Match(True, [], place=True)
+            if not q.street <= ix["street"]:
+                return Match(False, [])
         if q.empty:
-            return True, []
+            return Match(True, [])
         if q.methods:
             # Only words naming the street or city may sit outside the dish. A name
             # never stands in for a stated method, but the exact full name, with at
             # least one word that is neither food nor method, still finds the place.
             dish = [w for w in q.words if w not in ix["loc"]]
             hits = [it for it in ix["items"] if q.dish_hit(it, dish)]
-            full_name = bool(q.words) and q.tokens == ix["name"]
-            return bool(hits) or full_name, hits
-        # The whole query as a run of words in the name finds a place by name, unless
-        # the query is only dish words, so 'wings' alone never matches a wing bar's name.
-        by_name = bool(q.words) and has_run(ix["name"], q.tokens)
+            return Match(bool(hits) or exact, hits, place=exact, exact=exact)
+        if exact:
+            return Match(True, [], place=True, exact=True)
+        # "Taco Palenque in Mission" names a place. "Tacos in Mission" still
+        # needs tacos, even at a restaurant with tacos in its name.
+        if q.concepts and q.words:
+            name = [w for w in q.tokens if w not in ix["loc"] and w not in LOCATION_JOINERS]
+            if any(w in q.words for w in name) and any(has_run(n, name) for n in ix["names"]):
+                return Match(True, [], place=True)
         # Words found in the name, street or city narrow the place. Every other word
         # and every food word must share one dish or one phrase of the description.
         dish = [w for w in q.words if w not in ix["place"]]
         if not (q.concepts or dish):
-            return True, []
+            terms = [w for w in q.words if w not in ix["loc"]] or [w for w in q.words if w not in ix["city"]]
+            if discovery.stem(" ".join(terms)) in DISH_NAMES:
+                return Match(True, [it for it in ix["items"] if q.dish_hit(it, terms)])
+            # A substring can still suggest a place in ordinary search. To use
+            # any item there as checked, account for every word of the location.
+            whole = all(w in ix["place_words"] or w in LOCATION_JOINERS for w in q.tokens)
+            return Match(True, [], place=whole)
         hits = [it for it in ix["items"] if q.dish_hit(it, dish)]
         ok = bool(hits) or any(q.covers(seg, dish) for seg in ix["segments"])
         # A query with no food word also finds the place when every other word is a
@@ -587,18 +683,19 @@ class Guide:
         # city are set aside here. The note never adds a menu hit.
         rest = [w for w in q.words if w not in ix["place_words"]]
         by_note = not q.concepts and bool(rest) and all(w in ix["note"] for w in rest)
-        return ok or by_name or by_note, hits
+        return Match(ok or by_note, hits)
 
-    def find(self, query: str, keep=None, *, limit: int | None = MAX_TOKENS) -> list[tuple[dict, list[dict]]]:
-        q = Query(query, limit)
-        out = []
+    def _results(self, query: str, keep=None, limit: int | None = MAX_TOKENS):
+        q = Query(query, limit, cities=self.city_names, street_names=self.street_names)
         for r in self.ordered:
             if keep is not None and not keep(r):
                 continue
-            ok, hits = self.match(r["id"], q)
-            if ok:
-                out.append((r, hits))
-        return out
+            result = self._match(r["id"], q)
+            if result.matched:
+                yield r, result
+
+    def find(self, query: str, keep=None, *, limit: int | None = MAX_TOKENS) -> list[tuple[dict, list[dict]]]:
+        return [(r, result.items) for r, result in self._results(query, keep, limit)]
 
     def serving(self, phrase: str) -> dict[str, dict | None]:
         """Ids whose menu items, dish line, cuisine line or description name this food, each with its proof.
@@ -647,15 +744,17 @@ class Guide:
 
     def query_matches(self, query: str) -> dict:
         """Ids matching a query, in guide order, with a few matching items each. Used by the page."""
-        found = self.find(query)
+        found = {r["id"]: result for r, result in self._results(query)}
         return {
             "query": query,
             "total": len(found),
-            "ids": [r["id"] for r, _ in found],
+            "ids": list(found),
+            "places": [rid for rid, result in found.items() if result.place],
+            "exact": [rid for rid, result in found.items() if result.exact],
             "matches": {
-                r["id"]: {"count": len(hits), "items": [self.web_match(h) for h in hits[:MAX_MATCHES]]}
-                for r, hits in found
-                if hits
+                rid: {"count": len(result.items), "items": [self.web_match(h) for h in result.items[:MAX_MATCHES]]}
+                for rid, result in found.items()
+                if result.items
             },
         }
 

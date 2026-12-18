@@ -36,6 +36,29 @@
     return pool.filter((it) => fits(it, picks));
   }
 
+  // A place can have a checked menu without the search naming a dish on it.
+  // With an older search response, require a matching checked item as before.
+  const isChecked = (m) => Boolean(m.anchor);
+  const checkedHit = (found, id) => Boolean(found?.matches.get(id)?.items.some(isChecked));
+
+  function searchPool(records, found) {
+    return records.filter((it) => !found || found.ids.has(it.id)).map((it) => ({
+      it, key: it.key, kinds: it.kinds, tier: it.tier,
+      checked: !found || found.places?.has(it.id) ? it.menus > 0 : checkedHit(found, it.id),
+    }));
+  }
+
+  function searchRank(found, id) {
+    if (found?.exact?.has(id)) return 0;
+    return checkedHit(found, id) ? 1 : 2;
+  }
+
+  // Similar dishes are already checked. Apply the current picks to the restaurant,
+  // including its meal estimate, each time a cached answer is displayed.
+  function similarMatches(dishes, picks) {
+    return dishes.filter(({ it }) => fits({ ...it, checked: true }, picks));
+  }
+
   // Restaurants one choice in a facet shows, given the picks in every other facet. The facet's own
   // picks are left out, so the number beside a choice is the list that choice alone would give.
   function countChoice(pool, picks, facet, value) {
@@ -69,6 +92,32 @@
   const fold = (text) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
   const wordsOf = (text) => fold(text).split(/[^a-z0-9]+/).filter(Boolean);
 
+  // Offer a control before treating dollar amounts as street numbers. Only
+  // suggest a budget the guide can express exactly with its meal price tiers.
+  function searchHint(text, limits, moods) {
+    const q = text.trim().replace(/\s+/g, " ");
+    const amount = /(?:^| )(?:under )?\$ *(\d+(?:\.\d+)?)$/i.exec(q);
+    const signs = /(?:^| )(\$+)$/.exec(q);
+    if (amount || signs) {
+      const price = [];
+      if (amount) {
+        const end = limits.indexOf(Number(amount[1]));
+        for (let i = 0; i <= end; i++) price.push(i);
+      } else if (signs[1].length <= limits.length + 1) {
+        price.push(signs[1].length - 1);
+      }
+      return { q: q.slice(0, (amount || signs).index), price };
+    }
+    const mood = Object.keys(moods).find((id) => fold(moods[id]) === fold(q));
+    if (mood) return { mood };
+    const city = /\bnear me\b/i.test(q);
+    const hours = /\bopen now\b/i.test(q);
+    if (city || hours) {
+      return { q: q.replace(/\b(?:near me|open now)\b/gi, "").trim().replace(/ +/g, " "), city, hours };
+    }
+    return null;
+  }
+
   // Groups and kinds whose label has a word starting with each typed word. A label that starts with
   // the text comes first, then tree order. A kind listed by several groups appears once, with them all.
   function suggest(tree, text) {
@@ -94,5 +143,8 @@
     return [...hits.values()].sort((a, b) => a.rank - b.rank).map(({ id, label, groups }) => ({ id, label, groups }));
   }
 
-  return { fits, restaurants, matching, countChoice, moodKept, tierOf, tiers, suggest };
+  return {
+    fits, restaurants, matching, countChoice, moodKept, tierOf, tiers, suggest,
+    isChecked, checkedHit, searchPool, searchRank, similarMatches, searchHint,
+  };
 })());

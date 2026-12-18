@@ -584,6 +584,7 @@ h1 {
 }
 
 .results > h2 {
+  scroll-margin-top: 16px;
   margin: 18px 0 0;
   font-weight: 600;
   font-size: 20px;
@@ -1042,6 +1043,19 @@ p.extra-block {
   margin: 0;
   font-size: 14px;
   line-height: 1.5;
+}
+
+#search-help .secondary {
+  height: auto;
+  min-height: 46px;
+  max-width: 100%;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+
+#search-help button:disabled {
+  color: var(--vt-muted);
+  cursor: default;
 }
 
 .paging {
@@ -1914,10 +1928,12 @@ p.extra-block {
     display: none;
   }
 
+  .browse.is-hint,
   .browse.is-mood {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .browse.is-hint .side,
   .browse.is-mood .side {
     display: none;
   }
