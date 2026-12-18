@@ -4,6 +4,7 @@ week(raw) reads the free-text hours field into seven values, Monday first.
 Each value is one of
 - a formatted listing such as "11 am–10 pm", "noon–midnight" or
   "7:30 am–2 pm, 5–9 pm"
+- "24 hours", only when the whole text is exactly "Open 24 hours"
 - "Closed"
 - "not listed", for a day the text leaves out or says is not listed
 - "unclear"
@@ -30,6 +31,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 CLOSED = "Closed"
 NOT_LISTED = "not listed"
 UNCLEAR = "unclear"
+ALL_DAY = "24 hours"
+
+# The one round-the-clock wording read. Any other wording stays unclear.
+OPEN_ALL_DAY = "Open 24 hours"
 
 MAX_LENGTH = 300
 
@@ -135,6 +140,8 @@ def week(raw: str) -> tuple[str, ...]:
         return (NOT_LISTED,) * 7
     unclear = (UNCLEAR,) * 7
     text = raw.strip()
+    if text == OPEN_ALL_DAY:
+        return (ALL_DAY,) * 7
     if len(text) > MAX_LENGTH:
         return unclear
     text = _SPACE.sub(" ", text.lower())

@@ -201,7 +201,10 @@ NOTES = (
     "phrase of the description. The matches field shows up to three matching items "
     "with price, methods, channel, source and checked date, and matchCount gives how "
     "many items matched. A match with kind sample comes from the older sample prices "
-    "in menu and has no methods."
+    "in menu and has no methods. An atmosphere field, present only when valid, holds "
+    "one short paraphrase of what diners report about this address, the day it was "
+    "checked and one or two source links. It is reported experience with no guarantee. "
+    "Its words can find the place in search and never count as menu matches."
 )
 
 TOOLS = [
@@ -514,12 +517,16 @@ class Guide:
                 text = text.replace(name, " | ")  # a place name never counts as a dish
             segments += [words(s) for s in SEGMENT_SPLIT.split(text)]
         where = [fold(r.get(k)) for k in ("name", "street", "city")]
+        # Words of a valid atmosphere note, kept apart from dishes and description phrases.
+        atmosphere = place.atmosphere(r)
         return {
+            "note": frozenset(words(fold(atmosphere["note"]))) if atmosphere else frozenset(),
             "items": items,
             "menu_items": sum(len(g["items"]) for g in menus),
             "menu_count": sum(1 for it in items if it["anchor"]),
             "name": words(name),
             "place": "\n".join(where),
+            "place_words": frozenset(words("\n".join(where))),
             "loc": set(words(where[1] + " " + where[2])),
             "segments": [s for s in segments if s],
         }
@@ -547,7 +554,12 @@ class Guide:
             return True, []
         hits = [it for it in ix["items"] if q.dish_hit(it, dish)]
         ok = bool(hits) or any(q.covers(seg, dish) for seg in ix["segments"])
-        return ok or by_name, hits
+        # A query with no food word also finds the place when every other word is a
+        # whole word of its atmosphere note. Only whole words of the name, street or
+        # city are set aside here. The note never adds a menu hit.
+        rest = [w for w in q.words if w not in ix["place_words"]]
+        by_note = not q.concepts and bool(rest) and all(w in ix["note"] for w in rest)
+        return ok or by_name or by_note, hits
 
     def find(self, query: str, keep=None, *, limit: int | None = MAX_TOKENS) -> list[tuple[dict, list[dict]]]:
         q = Query(query, limit)
@@ -676,6 +688,10 @@ class Guide:
             raise ToolError("No restaurant has id %r. Use search_restaurants to find ids." % rid)
         record = dict(r)
         record["sources"] = self.sources(r)
+        record.pop("atmosphere", None)
+        atmosphere = place.atmosphere(r)
+        if atmosphere:
+            record["atmosphere"] = atmosphere
         if "menus" in r:
             record["menus"] = clean_menus(r)
         return {"restaurant": record, "page": self.page_url(rid), "notes": NOTES}

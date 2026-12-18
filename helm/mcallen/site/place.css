@@ -214,6 +214,7 @@ p, h1, h2, h3 { margin: 0; }
 
 .cols { display: flex; flex-direction: column; }
 .col-main, .col-side { display: contents; }
+.s-diners { order: 0; }
 .s-price { order: 1; }
 .s-menus { order: 2; }
 .s-hours { order: 3; }
@@ -322,6 +323,32 @@ p, h1, h2, h3 { margin: 0; }
 .p84 { height: 84%; } .p86 { height: 86%; } .p88 { height: 88%; } .p90 { height: 90%; }
 .p92 { height: 92%; } .p94 { height: 94%; } .p96 { height: 96%; } .p98 { height: 98%; }
 .p100 { height: 100%; }
+
+/* ---- from diners ------------------------------------------------------------ */
+
+.diners-note {
+  margin-top: 9px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.diners-src {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.diners-src a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 500;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+  text-underline-offset: 0.25em;
+}
 
 /* ---- item tables --------------------------------------------------------- */
 
@@ -829,6 +856,9 @@ p, h1, h2, h3 { margin: 0; }
   .rule-head { margin-top: 26px; }
   .items { font-size: 15px; }
 
+  .s-diners { max-width: 620px; }
+  .s-diners + .s-price { margin-top: 36px; }
+  .diners-note { font-size: 15px; }
   .s-menus { margin-top: 40px; }
   .group-head { margin-top: 24px; }
 

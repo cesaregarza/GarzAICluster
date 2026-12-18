@@ -57,6 +57,16 @@ PLATFORMS = (
     "toast.app", "toasttab.com", "tripadvisor.com", "twitter.com", "ubereats.com", "wixsite.com",
     "x.com", "yellowpages.com", "yelp.com", "zmenu.com",
 )
+# An atmosphere note is one short paraphrase with one or two source pages.
+NOTE_MIN, NOTE_MAX = 12, 280
+NOTE_SOURCES = 2
+# A note source must name a public DNS host. Each label is letters, digits and inner hyphens,
+# the last label is never numeric and names reserved for local networks are refused.
+HOST_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+HOST_TOP = re.compile(r"[a-z]{2,63}|xn--[a-z0-9-]{1,59}")
+LOCAL_ONLY = ("localhost", "local", "localdomain", "internal", "lan", "home.arpa")
+# Control, format (bidi and zero width), surrogate and line or paragraph separator characters.
+NOTE_REFUSED = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 # A sample list longer than this shows its first rows and folds the rest. Checked lists never fold.
 SHOW_ROWS = 10
 FOLD_AFTER = 12
@@ -140,6 +150,16 @@ def host(url: str) -> str:
     return name[4:] if name.startswith("www.") else name
 
 
+def public_host(name: str) -> bool:
+    """True when the name has public DNS host syntax. Nothing is looked up."""
+    labels = name.split(".")
+    if len(name) > 253 or len(labels) < 2 or not all(HOST_LABEL.fullmatch(p) for p in labels):
+        return False
+    if not HOST_TOP.fullmatch(labels[-1]):
+        return False
+    return not any(name == s or name.endswith("." + s) for s in LOCAL_ONLY)
+
+
 def platform(name: str) -> bool:
     return any(name == p or name.endswith("." + p) for p in PLATFORMS)
 
@@ -174,6 +194,40 @@ def sources(r: dict) -> list[dict]:
         if url:
             out.append({"label": text(s.get("label")), "url": url})
     return out
+
+
+def atmosphere(r: dict) -> dict | None:
+    """A fresh {"note", "checked", "sources"} copy of the record's atmosphere note, or None.
+
+    All or nothing. Any malformed part, or a note with no source, drops the whole note.
+    Extra keys in the data are never copied.
+    """
+    a = r.get("atmosphere") if isinstance(r, dict) else None
+    if not isinstance(a, dict):
+        return None
+    note = a.get("note")
+    if not isinstance(note, str) or any(unicodedata.category(c) in NOTE_REFUSED for c in note):
+        return None
+    note = " ".join(note.split())
+    if not NOTE_MIN <= len(note) <= NOTE_MAX or len(re.findall(r"\w+", note)) < 2:
+        return None
+    checked = a.get("checked")
+    if not isinstance(checked, str) or not checked.isascii() or not DAY.fullmatch(checked) or not when(checked):
+        return None
+    urls = a.get("sources")
+    if not isinstance(urls, list) or not 1 <= len(urls) <= NOTE_SOURCES:
+        return None
+    if not all(isinstance(u, str) and u.isascii() and len(u) <= 500 and safe_url(u)
+               and public_host(urlsplit(u).hostname or "") for u in urls):
+        return None
+    # Two links count as one when only host case, a leading www., an empty path or a fragment sets them apart.
+    seen = set()
+    for u in urls:
+        parts = urlsplit(u)
+        seen.add((host(u), parts._replace(netloc="", path=parts.path or "/", fragment="").geturl()))
+    if len(seen) != len(urls):
+        return None
+    return {"note": note, "checked": checked, "sources": list(urls)}
 
 
 def menus(r: dict) -> list[dict]:
@@ -389,6 +443,24 @@ def price_section(r: dict, summary: dict, checked: list[dict]) -> str:
             "Single items before tax, from earlier checks with no source date. Prices change."
             if checked else "Single items before tax. Prices change."))
     out.append("</section>\n")
+    return "".join(out)
+
+
+def diners_section(a: dict | None) -> str:
+    """The sourced atmosphere note for this address, or nothing without a valid one."""
+    if not a:
+        return ""
+    hosts = [host(u) for u in a["sources"]]
+    out = ['<section class="sec s-diners" aria-labelledby="h-diners">\n'
+           '<h2 class="label" id="h-diners">From diners</h2>\n'
+           '<p class="diners-note">%s</p>\n' % esc(a["note"]),
+           '<p class="fine-sm">A summary of what diners report, checked %s. Your visit may differ.</p>\n'
+           % esc(when(a["checked"])),
+           '<ul class="diners-src">']
+    for i, (url, name) in enumerate(zip(a["sources"], hosts), 1):
+        label = "Reports on " + name + (", page %d" % i if hosts.count(name) > 1 else "")
+        out.append('<li><a href="%s" rel="noopener noreferrer">%s</a></li>' % (esc(url), esc(label)))
+    out.append("</ul>\n</section>\n")
     return "".join(out)
 
 
@@ -732,6 +804,7 @@ def render(guide, rid: str, summary: dict) -> str:
         '<main id="main" class="place">\n',
         hero(r, name, city, street, activity, buttons, sum(len(g["items"]) for g in checked)),
         '<div class="wrap body"><div class="cols">\n<div class="col-main">\n',
+        diners_section(atmosphere(r)),
         price_section(r, summary, checked),
         menus_section(checked, sibling),
         know_section(r, activity, srcs),
