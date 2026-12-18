@@ -27,6 +27,16 @@ site:
 semantic:
   enabled: true
 
+# Weekly hours between promotions. On, the pod mounts key guide.snapshot of
+# ConfigMap <fullname>-hours read-only and passes its path to --hours-snapshot,
+# and the chart adds the <fullname>-hours-writer ServiceAccount, Role and
+# RoleBinding (get and update on that one object). The ConfigMap is maintained
+# outside this chart and may be missing. It needs a promoted server.py that
+# accepts --hours-snapshot (render fails otherwise). Set false to remove the
+# mount, the flag and the writer identity and serve only the bundled data.json.
+hours:
+  enabled: true
+
 service:
   port: 80
   targetPort: 8080

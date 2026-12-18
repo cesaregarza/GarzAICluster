@@ -63,6 +63,8 @@ sits in `site/` or `licenses/`. Rendering fails if `SOURCE` is not exactly one
 40 character lowercase SHA and a newline, if any runtime file is missing or
 empty, if any ConfigMap would pass roughly 1000000 encoded bytes, if
 `semantic.enabled` is not a boolean, or if it is true without `site/menu.idx`.
+It also fails if `hours.enabled` is not a boolean, or if it is true while
+`site/server.py` does not accept `--hours-snapshot`.
 
 On the cluster, the pod template carries the annotation
 `valley-table.garz.ai/source-revision` with the promoted SHA.
@@ -101,7 +103,9 @@ The runtime files ship as ConfigMap `binaryData` from an explicit name list in
 `<release>-index` only when `site/menu.idx` is present, projected read-only
 together at `/app`), so file contents never pass through `tpl`. Licenses, the
 helper, tests and this README never reach the pod. The pod template carries a
-checksum of all of them, so any promoted change rolls the pod.
+checksum of all of them, so any promoted change rolls the pod. The externally
+maintained hours ConfigMap is not part of that checksum (see Weekly hours
+snapshot).
 
 Every ConfigMap is annotated `argocd.argoproj.io/sync-options: ServerSideApply=true`
 because client-side apply would copy a several-hundred-KB `data.json` into the
@@ -131,6 +135,56 @@ To turn live search off, set `semantic.enabled: false`. That removes the mount
 and env, and the app falls back to local phrases and presets. The Secret can be
 removed afterwards in its own release. To go back to the chart from before
 discovery, see Rollback.
+
+## Weekly hours snapshot
+
+`hours.enabled` in `values.yaml` is `true` for this release. On, the server
+runs with `--hours-snapshot /var/run/valley-hours/guide.snapshot`, and the pod
+mounts key `guide.snapshot` of ConfigMap `<fullname>-hours` (`mcallen-hours` in
+production) as a read-only directory at `/var/run/valley-hours`, mode 0444. No
+other key of that object reaches the pod.
+
+This chart never creates, templates or checksums that ConfigMap. Its contents
+are published separately and change without a sync or a pod restart. The
+kubelet swaps the mounted file in place, usually within a minute or two, and
+the server rereads it every few seconds. The volume is optional, so the pod
+starts and serves the bundled `data.json` while the object or the key is
+missing. The server validates each snapshot itself and keeps the guide it is
+already serving when the file is missing, damaged or not allowed.
+
+The chart also creates ServiceAccount `<fullname>-hours-writer` with a Role and
+RoleBinding of the same name. The Role allows only `get` and `update` on the
+ConfigMap `<fullname>-hours` in the release namespace. The account has token
+automount off, no workload runs as it, and the web pod still has no service
+account token or API access. The publisher reaches it by impersonation with an
+existing cluster identity, so no credential is stored.
+
+```sh
+kubectl -n garz-ai get configmap mcallen-hours \
+  --as=system:serviceaccount:garz-ai:mcallen-hours-writer
+```
+
+Operating notes
+
+1. Promote an app commit whose `server.py` accepts `--hours-snapshot` before or
+   together with `hours.enabled: true`. Rendering fails otherwise.
+2. The writer account cannot create the ConfigMap, because a Role cannot limit
+   `create` by name. Create `mcallen-hours` once, empty, with an identity that
+   may, then publish through the writer account with `update` under the
+   resource version that was read, and stop on a conflict.
+3. Keep the Argo CD tracking label and annotation off `mcallen-hours`, so the
+   application never prunes or reverts it.
+4. Keep only the public hours snapshot in that object.
+
+To roll back the data, pause publishing and put the saved earlier snapshot back
+with `update` under a checked resource version. To stop using snapshots, pause
+publishing and set `hours.enabled: false` in this repository. The sync removes
+the flag, the mount and the writer account, Role and RoleBinding, and rolls the
+pod, which then serves only the bundled `data.json`. The ConfigMap itself is
+left in place and can be deleted separately. Emptying or deleting the ConfigMap
+alone does not revert a running pod, which keeps its last good guide until it
+restarts. Turn `hours.enabled` off in the same commit as any promotion of an
+app commit from before `--hours-snapshot`.
 
 ## Run locally
 

@@ -1,0 +1,43 @@
+{{- /*
+Identity the operator impersonates to publish the weekly hours snapshot. It can
+only get and update the one ConfigMap the pod mounts, which this chart never
+creates. No workload runs as this account and it has no token of its own.
+*/ -}}
+{{- if include "mcallen.hoursEnabled" . }}
+{{- $target := printf "%s-hours" (include "mcallen.fullname" .) -}}
+{{- $writer := printf "%s-writer" $target -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $writer }}
+  labels:
+    {{- include "mcallen.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $writer }}
+  labels:
+    {{- include "mcallen.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ $target | quote }}]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $writer }}
+  labels:
+    {{- include "mcallen.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $writer }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $writer }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

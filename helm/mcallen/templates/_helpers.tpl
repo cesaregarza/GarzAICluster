@@ -33,6 +33,22 @@ App commit the runtime files were copied from. promote.py writes SOURCE as one
 {{- $sha -}}
 {{- end -}}
 
+{{- /*
+"true" when the weekly hours snapshot mount is on, empty when it is off. Fails
+the render unless hours.enabled is a boolean, and when it is on while the
+promoted server.py predates --hours-snapshot and would exit on the flag.
+*/ -}}
+{{- define "mcallen.hoursEnabled" -}}
+{{- $on := (.Values.hours | default dict).enabled -}}
+{{- if not (kindIs "bool" $on) -}}
+{{- fail "hours.enabled must be true or false" -}}
+{{- end -}}
+{{- if and $on (not (contains "--hours-snapshot" (.Files.Get "site/server.py"))) -}}
+{{- fail "hours.enabled needs a promoted app commit whose site/server.py accepts --hours-snapshot" -}}
+{{- end -}}
+{{- if $on -}}true{{- end -}}
+{{- end -}}
+
 {{- define "mcallen.selectorLabels" -}}
 app.kubernetes.io/name: {{ include "mcallen.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
