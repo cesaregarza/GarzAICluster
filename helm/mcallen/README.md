@@ -1,106 +1,104 @@
 # mcallen (Valley Table)
 
 Valley Table is a restaurant guide to McAllen and the Texas Rio Grande Valley,
-served at https://mcallen.garz.ai. It is powered by Baton research. One stdlib
-Python process (`site/server.py`, no dependencies) serves:
+served at https://mcallen.garz.ai. It runs as one stdlib Python process
+(`site/server.py`) with a read-only MCP endpoint at `POST /mcp`.
+
+## Ownership
+
+App code, data, tests and the research importer live in
+`cesaregarza/valley-table` and are edited only there. This chart owns the
+deployment and holds a generated copy of the runtime files from one immutable
+app commit, named in `SOURCE`. Do not edit anything under `site/` or
+`licenses/` by hand. Promote a new app commit instead.
 
 | Path | What |
 | --- | --- |
-| `GET /` and `GET /place/<id>` | the guide (`index.html`, `app.js`, `style.css`, `favicon.svg`). Unknown ids get 404 with the same page |
-| `GET /api/restaurants` | `site/data.json`, byte for byte |
-| `GET /api/search?q=words` | ids matching a query in guide order, with up to three matching menu items each. The page uses it so the list and MCP share one matcher. Filters, sort and paging stay in the page |
-| `GET /healthz` | `ok` |
-| `POST /mcp` | stateless read-only MCP, streamable HTTP with JSON replies only. Protocol versions 2025-03-26, 2025-06-18, 2025-11-25. Tools `search_restaurants` and `get_restaurant` |
-| `GET /mcp`, `DELETE /mcp` | 405 |
+| `site/` | runtime files copied byte for byte from the app commit |
+| `licenses/` | Geist font licenses kept for redistribution, not shipped to the pod |
+| `SOURCE` | the full app commit SHA on one line |
+| `promote.py` | stdlib helper that copies and verifies the files |
 
-The server reads exactly those five files once at startup and makes no network
-calls. MCP requests need `Content-Type: application/json` and a
-`Content-Length` of at most 64 KiB. An `Origin` header, when present, must be in
-`ALLOWED_ORIGINS`. JSON-RPC batches are rejected with -32600.
+Nothing deploys from the app repository. A change reaches the cluster only as a
+reviewed commit to this repository that Argo CD then syncs.
+
+## Promote an app commit
+
+```sh
+python3 helm/mcallen/promote.py /absolute/path/to/valley-table <40-char-sha>
+```
+
+The helper reads each allowlisted path as a Git blob at that commit, so the
+app worktree state does not matter. It rejects a short or uppercase SHA, a SHA
+that is not a commit, missing or empty files, symlinks, submodules and
+directories, and any blob whose content does not match its object id. All
+checks pass before anything is written, and `SOURCE` is written last. It never
+deletes files, fetches, or touches Git refs, and it warns about files in
+`site/` or `licenses/` outside the allowlist.
+
+Allowlist
+
+- `site/` app.js, base.css, catalog.py, data.json, favicon.svg,
+  geist-mono.woff2, geist.woff2, hours.py, index.html, place.css, place.py,
+  server.py, style.css
+- `licenses/` LICENSE-geist-mono.txt, LICENSE-geist.txt
+
+Review the resulting diff and commit it with `SOURCE` in the same commit.
+
+## Verify
+
+```sh
+python3 helm/mcallen/promote.py --check /absolute/path/to/valley-table "$(cat helm/mcallen/SOURCE)"
+helm template mcallen helm/mcallen >/dev/null
+```
+
+`--check` writes nothing. It exits 1 if `SOURCE` names a different commit, if
+any allowlisted file is missing or differs from the blob at that commit, or if
+an unexpected file sits in `site/` or `licenses/`. Rendering fails if `SOURCE`
+is not exactly one 40 character lowercase SHA and a newline, if any runtime
+file is missing or empty, or if either ConfigMap would pass roughly 1000000
+encoded bytes.
+
+On the cluster, the pod template carries the annotation
+`valley-table.garz.ai/source-revision` with the promoted SHA.
+
+```sh
+kubectl -n garz-ai get deploy mcallen \
+  -o jsonpath='{.spec.template.metadata.annotations.valley-table\.garz\.ai/source-revision}'
+```
+
+## Rollback
+
+Promote the earlier app commit with the helper, or revert the promotion commit
+in this repository. Either way `SOURCE` and `site/` move together, and the
+checksum annotation rolls the pod on sync.
 
 ## Deploy
 
 Argo CD application `argocd/applications/mcallen.yaml` syncs this chart into
-`garz-ai`, with the same ingress class, external-dns, and cert-manager pattern
+`garz-ai`, with the same ingress class, external-dns and cert-manager pattern
 as `health-buddy-site`. The pod runs the official `python:3.13-slim` image as
 UID/GID 65532 with a read-only root filesystem, no capabilities, RuntimeDefault
-seccomp and no service account token.
+seccomp and no service account token. It downloads nothing at start.
 
-The site files ship as ConfigMap `binaryData` (`<release>-app` and
-`<release>-data`, mounted together at `/app`), so file contents never pass
-through `tpl`. The pod template carries a checksum of both, so editing any file
-under `site/` rolls the pod. Rendering fails if `site/data.json` or any page file
-is missing.
+The runtime files ship as ConfigMap `binaryData` from an explicit name list in
+`templates/configmap.yaml` (`<release>-app` and `<release>-data`, mounted
+together at `/app`), so file contents never pass through `tpl`. Licenses, the
+helper, tests and this README never reach the pod. The pod template carries a
+checksum of both ConfigMaps, so any promoted change rolls the pod.
 
 Both ConfigMaps are annotated `argocd.argoproj.io/sync-options: ServerSideApply=true`
 because client-side apply would copy a several-hundred-KB `data.json` into the
-`last-applied-configuration` annotation, which is capped at 256 KiB. Confirm the
-cluster's Argo CD honors the per-resource option on first sync. A single
-ConfigMap is capped at 1 MiB, so `data.json` must stay under roughly 750 KB.
+`last-applied-configuration` annotation, which is capped at 256 KiB.
 
-## Update the data
+## Run locally
 
-Replace `site/data.json` and merge. Keep `updated` and `research` accurate, or
-drop `research` and the page leaves the counts out.
-
-A record may also carry `menus`, a list of checked source groups.
-
-```json
-"menus": [{"source": "https://example.org/menu", "checked": "2026-12-18", "channel": "restaurant",
-  "items": [{"dish": "Smoked Wings Full", "price": 12, "methods": ["smoked", "fried"]},
-            {"dish": "Cheeseburger", "price": null, "methods": []}]}]
-```
-
-`channel` is restaurant, pickup, delivery or listing. `methods` lists every
-cooking method the source states for the item (fried, grilled, smoked, baked,
-roasted, steamed, boiled, raw) and is `[]` when unknown. It is never inferred
-from the dish name. Groups without an https source are ignored, unknown channels
-and dates read as null, and unknown methods are dropped. Every public item,
-including search matches, carries `methods`. There is no singular `method`
-field. The older `menu` samples, `price` and `priceBasis` are unchanged.
-
-A confirmed multi-location record may carry an optional string `brand`, such
-as `"brand": "Ace’s BBQ"`. Set the same exact string on every location. The page
-never infers a brand from names. After filters and sort, the list shows one row
-per brand, titled by the brand, with the address, price and matching menu items
-of the best matching branch (a branch with matching dishes wins). A disclosure
-under the row links to every matching branch with its own meal estimate.
-Branches outside the active filters stay out. A lone matching branch keeps its
-own name and notes how many locations the brand has. Counts name restaurants and
-locations separately. Place pages list the other locations and, when this
-address has no checked menu, link to a sibling's menu by its address. Dishes are
-never copied between branches. `/api/restaurants`, `/api/search` and MCP stay
-one record per branch.
-
-## Search
-
-`server.py` holds the only matcher, shared by `/api/search` and
-`search_restaurants`. A small English and Spanish vocabulary (`METHOD_WORDS`,
-`CONCEPTS`) splits a query into cooking methods, food words and other words.
-
-- With methods (fried wings, alitas a la parrilla, smoked fried wings), an item
-  counts only when its stated `methods` include every requested one, and every
-  food word sits in the main food of that dish. The main food is the text
-  before a side, add-on or second dish: a slash ("Fish / Wings Combo"), "over",
-  "on", "served", "with", a comma and similar. A count such as "(6 wings)" or a
-  fraction such as "1/2" stays part of the dish. Street and city words may
-  narrow the place. The place name never stands in for a method.
-- Without methods, words found in the name, street or city narrow the place.
-  Every other word and every food word must share one dish or one phrase of the
-  description, so "steak enchiladas" skips a place with only Steak Bowl and
-  Enchiladas Suizas, "wings" skips "Wingbar" and "wing sauce".
-- Food words match whole words with synonyms ("Wingz" and "alitas" are wings).
-  A broad word finds narrower kinds (burger finds Cheeseburger, potato finds
-  fries) but not the reverse.
-- The whole query as a run of words in a name still finds that place, unless
-  the query holds only dish words or a method.
-
-## Test locally
+Tests and local development live in the app repository. To serve the pinned
+copy from here
 
 ```sh
-python3 -m unittest discover -s helm/mcallen/tests
-python3 helm/mcallen/site/server.py --port 8080   # needs site/data.json
+python3 helm/mcallen/site/server.py --root helm/mcallen/site --port 8080
 ```
 
-For a local browser against `/mcp`, add the local origin:
+For a local browser against `/mcp`, add the local origin with
 `ALLOWED_ORIGINS=https://mcallen.garz.ai,http://localhost:8080`.

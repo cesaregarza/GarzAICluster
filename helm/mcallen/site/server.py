@@ -23,6 +23,19 @@ import unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+# The page modules sit beside this file. Python -I leaves the script directory off
+# sys.path, so this explicitly trusts the reviewed directory containing server.py
+# for its companion modules (catalog, hours, place). The operator's --root never
+# adds an import path of its own, though it may be this same directory, as it is
+# in the deployment.
+SITE_DIR = os.path.dirname(os.path.abspath(__file__))
+if SITE_DIR not in sys.path:
+    sys.path.insert(0, SITE_DIR)
+
+import catalog  # noqa: E402
+import hours  # noqa: E402
+import place  # noqa: E402
+
 SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 LATEST_VERSION = SUPPORTED_VERSIONS[0]
 SERVER_VERSION = "1.0.0"
@@ -119,14 +132,18 @@ ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/base.css": ("base.css", "text/css; charset=utf-8"),
+    "/place.css": ("place.css", "text/css; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/geist.woff2": ("geist.woff2", "font/woff2"),
+    "/geist-mono.woff2": ("geist-mono.woff2", "font/woff2"),
     "/api/restaurants": ("data.json", "application/json; charset=utf-8"),
 }
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self'; style-src 'self'; "
-        "img-src 'self' data:; connect-src 'self'; base-uri 'none'; "
+        "img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; "
         "form-action 'none'; frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
@@ -402,7 +419,9 @@ class ToolError(Exception):
 class Asset:
     def __init__(self, body: bytes, content_type: str):
         self.body = body
-        self.gzipped = gzip.compress(body, mtime=0)
+        packed = gzip.compress(body, mtime=0)
+        # Already-compressed files such as fonts go out as they are.
+        self.gzipped = packed if len(packed) < len(body) else None
         self.content_type = content_type
         self.etag = '"%s"' % hashlib.sha256(body).hexdigest()[:32]
 
@@ -415,6 +434,8 @@ class Guide:
         if not isinstance(restaurants, list):
             raise ValueError("data.json needs a restaurants list")
         self.public_url = public_url.rstrip("/")
+        updated = data.get("updated")
+        self.updated = updated if isinstance(updated, str) and DAY.match(updated) else None
         self.by_id: dict[str, dict] = {}
         for r in restaurants:
             rid = r.get("id") if isinstance(r, dict) else None
@@ -742,6 +763,36 @@ class App:
         self.guide = Guide(data, public_url)
         self.mcp = MCP(self.guide)
         self.origins = frozenset(o.rstrip("/") for o in origins if o)
+        self._lock = threading.Lock()
+        self._day = None  # the local date the cached pages below were built for
+        self._summary: dict = {}
+        self._guide_json: Asset | None = None
+        self._pages: dict[str, Asset] = {}
+        self.today()  # bad hours or catalog data fails at startup, not on the first visit
+
+    def today(self) -> tuple[dict, Asset, dict[str, Asset]]:
+        """The summary, its JSON and the place page cache for today's local date, rebuilt when the date turns."""
+        day = hours.local_date()
+        with self._lock:
+            if day != self._day:
+                summary = catalog.summary(self.guide, day)
+                body = json.dumps(summary, ensure_ascii=False, separators=(",", ":")).encode()
+                self._summary = summary
+                self._guide_json = Asset(body, "application/json; charset=utf-8")
+                self._pages = {}
+                self._day = day
+            return self._summary, self._guide_json, self._pages
+
+    def place_page(self, rid: str) -> Asset | None:
+        """The full place page for a known id, or None."""
+        if rid not in self.guide.by_id:
+            return None
+        summary, _, pages = self.today()
+        page = pages.get(rid)
+        if page is None:
+            page = Asset(place.render(self.guide, rid, summary).encode(), "text/html; charset=utf-8")
+            pages[rid] = page
+        return page
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -793,7 +844,7 @@ class Handler(BaseHTTPRequestHandler):
             if asset.etag in tags or "*" in tags:
                 return self.send(304, headers=headers)
         body = asset.body
-        if self._accepts_gzip():
+        if asset.gzipped is not None and self._accepts_gzip():
             body = asset.gzipped
             headers["Content-Encoding"] = "gzip"
         self.send(status, body, asset.content_type, headers)
@@ -818,10 +869,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(405, b"Use POST\n", "text/plain; charset=utf-8", {"Allow": "POST"})
         if path == "/api/search":
             return self.search()
+        if path == "/api/guide":
+            return self.send_asset(self.app.today()[1])
         if path.startswith("/place/"):
-            rid = unquote(path[len("/place/") :])
-            status = 200 if rid in self.app.guide.by_id else 404
-            return self.send_asset(self.app.assets["/"], status)
+            try:
+                page = self.app.place_page(unquote(path[len("/place/") :]))
+            except Exception as exc:  # a render bug must not hang up silently
+                self.log_message("place error %s", type(exc).__name__)
+                return self.send(500, b"Internal error\n", "text/plain; charset=utf-8")
+            if page is None:
+                return self.send(404, b"Not found\n", "text/plain; charset=utf-8")
+            return self.send_asset(page)
         asset = self.app.assets.get(path)
         if asset is None:
             return self.send(404, b"Not found\n", "text/plain; charset=utf-8")

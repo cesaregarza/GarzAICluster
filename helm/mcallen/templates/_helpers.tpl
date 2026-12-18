@@ -20,6 +20,19 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
+{{- /*
+App commit the runtime files were copied from. promote.py writes SOURCE as one
+40 character lowercase SHA and a newline. Anything else fails the render.
+*/ -}}
+{{- define "mcallen.sourceRevision" -}}
+{{- $raw := .Files.Get "SOURCE" -}}
+{{- $sha := trimSuffix "\n" $raw -}}
+{{- if or (ne $raw (printf "%s\n" $sha)) (not (regexMatch "^[0-9a-f]{40}$" $sha)) -}}
+{{- fail "helm/mcallen/SOURCE must hold one 40 character lowercase commit SHA and a newline" -}}
+{{- end -}}
+{{- $sha -}}
+{{- end -}}
+
 {{- define "mcallen.selectorLabels" -}}
 app.kubernetes.io/name: {{ include "mcallen.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}

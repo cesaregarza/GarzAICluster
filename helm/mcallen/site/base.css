@@ -1,0 +1,101 @@
+/* Valley Table shared base. Tokens, fonts and a modest reset for every page. */
+
+:root {
+  color-scheme: light dark;
+
+  --vt-page: #FFFFFF;
+  --vt-field: #FAFAFA;
+  --vt-text: #0A0A0A;
+  --vt-muted: #5C5C66;
+  --vt-hairline: #E6E6EA;
+  --vt-control-border: #D4D4D8;
+
+  --vt-accent-fill: #9E4AAA;
+  --vt-accent-text: #9E4AAA;
+  --vt-on-accent: #FFFFFF;
+
+  --vt-bar-muted: #8E8E99;
+
+  --vt-sans: "Geist", system-ui, sans-serif;
+  --vt-mono: "Geist Mono", ui-monospace, monospace;
+
+  --vt-radius-bar-small: 2px;
+  --vt-radius-bar: 3px;
+  --vt-radius-tag: 4px;
+  --vt-radius-chip: 5px;
+  --vt-radius-control: 8px;
+  --vt-radius-button: 9px;
+  --vt-radius-field: 10px;
+  --vt-radius-card: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --vt-page: #0A0A0B;
+    --vt-field: #141417;
+    --vt-text: #FAFAFA;
+    --vt-muted: #A1A1AA;
+    --vt-hairline: #26262B;
+    --vt-control-border: #3A3A42;
+
+    --vt-accent-fill: #AB5AB7;
+    --vt-accent-text: #BA78C4;
+    --vt-on-accent: #FFFFFF;
+
+    --vt-bar-muted: #6B6B76;
+  }
+}
+
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/geist.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/geist-mono.woff2") format("woff2");
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--vt-page);
+  color: var(--vt-text);
+  font-family: var(--vt-sans);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 2px solid var(--vt-accent-text);
+  outline-offset: 2px;
+}
