@@ -6,10 +6,12 @@ Serves the guide, its data file, a stateless, read-only MCP endpoint
 Standard library only.
 
 Every served file comes from a fixed allowlist and is read once at startup,
-as are the Explore index and key. After that the process reads no files. Its
+as are the Explore index and keys. After that the process reads no files. Its
 only outbound network use is Explore: a phrase a visitor submits from this
 site is sent to OpenAI for an embedding, when a key and a valid index are
-configured. Mood buttons, ordinary search, place pages and MCP stay local.
+configured. The visitor can also allow TypeSafe to screen related dish
+titles and methods against that phrase. Mood buttons, ordinary search,
+place pages and MCP stay local.
 
 The one exception is opt-in. With --hours-snapshot FILE the process looks at
 that one operator-named file every few seconds and, when it holds a complete
@@ -67,7 +69,7 @@ MAX_MATCHES = 3
 MAX_QUERY = 200
 
 # POST /api/explore takes exactly one of {"query": "1 to 120 characters"} or {"vibe": key}.
-# A query may add "local": true to keep it off the paid provider.
+# A query may add either "local": true to stay local or "typesafe": true to opt into Jev.
 EXPLORE_BODY = 2048
 MAX_EXPLORE = 120
 EXPLORE_LIMIT = 12
@@ -977,23 +979,18 @@ def explore_request(raw: bytes) -> dict | None:
         return None
     if not isinstance(msg, dict):
         return None
-    # Only the JSON literal true counts; 1, "true" or null are refused, never read as paid.
-    local = "query" in msg and "local" in msg
-    if local and msg.pop("local") is not True:
+    if set(msg) == {"vibe"} and isinstance(msg["vibe"], str) and msg["vibe"] in VIBES:
+        return msg
+    value = msg.get("query")
+    if not isinstance(value, str) or any(unicodedata.category(c) in UNPRINTABLE for c in value):
         return None
-    if len(msg) != 1:
+    # Exactly one optional literal true. Older clients never opt into TypeSafe.
+    if len(msg) > 1 and not (len(msg) == 2 and (msg.get("local") is True or msg.get("typesafe") is True)):
         return None
-    (key, value), = msg.items()
-    if not isinstance(value, str):
+    msg["query"] = value.strip()
+    if not 1 <= len(msg["query"]) <= MAX_EXPLORE:
         return None
-    if key == "vibe":
-        return {"vibe": value} if value in VIBES else None
-    if key != "query" or any(unicodedata.category(c) in UNPRINTABLE for c in value):
-        return None
-    query = value.strip()
-    if not 1 <= len(query) <= MAX_EXPLORE:
-        return None
-    return {"query": query, "local": True} if local else {"query": query}
+    return msg
 
 
 def explore_reply(result: object) -> bytes:
@@ -1163,6 +1160,7 @@ class App:
     def _build(self, data: Asset, guide: Guide, mcp: MCP, day: date) -> View:
         summary = catalog.summary(guide, day)
         summary["explore"] = self.explore_live
+        summary["typesafe"] = self.explore_live and self.explorer.typesafe is True
         summary["food"], picks, proofs = foods.assign(guide, summary["restaurants"])
         for it in summary["restaurants"]:
             it["menuCount"] = guide.index[it["id"]]["menu_count"]

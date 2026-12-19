@@ -1,6 +1,6 @@
 """Explore: dish suggestions from checked menus for Valley Table.
 
-Explorer(guide, root).explore(query=..., vibe=..., local=...) returns
+Explorer(guide, root).explore(query=..., vibe=..., local=..., typesafe=...) returns
 {"direct": [...], "related": [...], "status": ...}. Each element is
 {"id": place id, "item": one checked menu item with its source and anchor}.
 
@@ -31,8 +31,10 @@ How to read a result:
   good items a priced one wins. Older sample prices never appear.
 * status "ok" means a live ranking ran. "local" means nothing left the server.
   "unavailable" means live ranking is off and nothing local was found, or the
-  provider failed; "limited" means it was rate limited. On a provider failure
-  related holds the local ranking.
+  embedding failed. "limited" means it was rate limited. On an embedding
+  failure related holds the local ranking. After a successful live ranking,
+  typesafe=True allows Jev to remove non-exact suggestions. A failed screen
+  leaves that ranking and its status alone.
 * Both lists read the whole phrase (the server bounds it to 120 characters),
   not just the first words ordinary search keeps, so a method or food named
   late in a long phrase still narrows them.
@@ -292,13 +294,17 @@ def result(direct: list, related: list, status: str) -> dict:
 
 
 def firsts(entries) -> list[dict]:
-    """The first entry of each brand, as elements, up to MAX_RESULTS."""
+    """The first entry of each brand, up to MAX_RESULTS."""
     out, seen = [], set()
     for e in entries:
         if e["key"] not in seen and len(out) < MAX_RESULTS:
             seen.add(e["key"])
-            out.append(element(e["rid"], e["it"]))
+            out.append(e)
     return out
+
+
+def elements(entries) -> list[dict]:
+    return [element(e["rid"], e["it"]) for e in entries]
 
 
 class Plan(NamedTuple):
@@ -333,6 +339,7 @@ class Explorer:
             self.embeddings = semantic.Embeddings(root, corpus(guide))
         except Exception:  # a missing or stale index leaves live ranking off, never the site
             self.embeddings = None
+        self.jev = semantic.Jev(self.embeddings) if self.available else None
 
     @property
     def available(self) -> bool:
@@ -354,7 +361,12 @@ class Explorer:
                 out.add(s)
         return frozenset(out)
 
-    def explore(self, *, query: str | None = None, vibe: str | None = None, local: bool = False) -> dict:
+    @property
+    def typesafe(self) -> bool:
+        return bool(self.available and self.jev and self.jev.available)
+
+    def explore(self, *, query: str | None = None, vibe: str | None = None, local: bool = False,
+                typesafe: bool = False) -> dict:
         if vibe is not None:
             if vibe not in VIBES:
                 return result([], [], "local")
@@ -377,7 +389,24 @@ class Explorer:
         scores, status = self.scores(query)
         if scores is None:
             return result(direct, self.by_local(cands, p), status)
-        return result(direct, self.by_score(cands, scores, None if p.vibes else p.floor, p.key), status)
+        related = self.by_score(cands, scores, None if p.vibes else p.floor, p.key)
+        if typesafe and self.typesafe:
+            related = self.screen(query, related, p.key)
+        return result(direct, elements(related), status)
+
+    def screen(self, query: str, related: list[dict], key: frozenset) -> list[dict]:
+        """Screen the final shortlist only. Keep whole-title matches, including aliases."""
+        def label(e):
+            return e["it"]["dish"], tuple(sorted(e["it"]["methods"]))
+
+        labels = list(dict.fromkeys(label(e) for e in related if not self.exact(e, key)))
+        if not labels:
+            return related
+        try:
+            rejected = self.jev.rejected(query, labels)
+        except Exception:  # quota, timeout or a bad reply leaves every suggestion in place
+            return related
+        return [e for e in related if label(e) not in rejected]
 
     def direct(self, query: str) -> dict:
         """Brand key -> (id, item) for exact checked matches, in search order, preferring a priced item."""
@@ -465,7 +494,7 @@ class Explorer:
             ranked.append(((not cls.exact(e, p.key), -len(p.key & e["head"]), -len(p.key & e["stems"]),
                             min(order, default=0), e["it"]["price"] is None, e["order"]), e))
         ranked.sort(key=lambda x: x[0])
-        return firsts(e for _, e in ranked)
+        return elements(firsts(e for _, e in ranked))
 
     @classmethod
     def by_score(cls, cands: list[dict], scores: list[float], floor: float | None, key: frozenset) -> list[dict]:

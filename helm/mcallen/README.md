@@ -53,6 +53,8 @@ Review the resulting diff and commit it with `SOURCE` in the same commit.
 
 ```sh
 python3 helm/mcallen/promote.py --check /absolute/path/to/valley-table "$(cat helm/mcallen/SOURCE)"
+uv run python -m unittest tests.test_mcallen_chart
+helm lint helm/mcallen
 helm template mcallen helm/mcallen >/dev/null
 ```
 
@@ -131,10 +133,30 @@ Because it is on by default, a sync needs both of these in place first.
 2. A promoted app commit that includes `site/menu.idx`. Rendering fails while
    `semantic.enabled` is true and the index is missing.
 
-To turn live search off, set `semantic.enabled: false`. That removes the mount
-and env, and the app falls back to local phrases and presets. The Secret can be
-removed afterwards in its own release. To go back to the chart from before
-discovery, see Rollback.
+To turn live search off, set `semantic.enabled: false`. That removes both
+search key mounts and their environment variables, and the app falls back to
+local phrases and presets. The Secrets can be removed afterwards in their own
+release. To go back to the chart from before discovery, see Rollback.
+
+## Jev filter for Similar dishes
+
+The production values enable `jev.enabled` together with `semantic.enabled`.
+After a live embedding search, Jev can remove unrelated suggestions from
+the shortlist. Exact matches stay visible.
+
+Before enabling the filter, sync the dedicated Valley Table TypeSafe credential
+through `garz-ai-secrets` (`secrets/garz-ai/mcallen-jev.enc.yaml`). Verify that
+Secret `mcallen-jev` in `garz-ai` has key `api-key`. Never use a shared key.
+Only the `web` container mounts that single key read-only, mode 0440, group
+65532. `VALLEY_TABLE_TYPESAFE_KEY_FILE` points to
+`/var/run/secrets/valley-table-jev/api-key`. The volume is optional so a
+missing Secret or absent key leaves the site and live embedding search
+available. The app reads both keys at startup. Roll the web pod after a
+rotation or if the Secret first becomes available after startup.
+
+To turn off just this filter, set `jev.enabled: false`. The next sync removes
+its mount and environment variable while leaving embeddings enabled. Wait for
+the new pod before retiring the Secret in a separate change.
 
 ## Weekly hours snapshot
 
