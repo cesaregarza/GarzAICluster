@@ -358,6 +358,38 @@ h1 {
   background: var(--vt-field);
 }
 
+#nearby {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 10px;
+}
+
+#nearby .chip-button {
+  min-height: 44px;
+  padding-inline: 8px;
+  gap: 6px;
+}
+
+#nearby .hint {
+  flex: 1 1 140px;
+  margin: 0;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+#radius {
+  font-weight: 600;
+  border-color: var(--vt-text);
+}
+
+.distance {
+  font-weight: 500;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---- start page ---- */
 
 .start {

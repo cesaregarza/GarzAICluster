@@ -3,9 +3,8 @@
 // many restaurants a further choice would show, and which food kinds match typed text. The page loads
 // this file before app.js. The tests load it in Node.
 //
-// picks is { food: Set of group and kind ids, price: Set of tier indexes, menus: boolean, district: id or "" }. The page's
-// picks also hold q, the typed search, and mood, the id of a chosen mood or "".
-// A location is { key, kinds, tier, checked, district }. Locations of one brand share a key and count once.
+// Picks include food and price sets, menus, district, and optionally nearby (a radius and miles by ID).
+// A location is { id, key, kinds, tier, checked, district }. A brand's locations share a key and count once.
 (function (api) {
   if (typeof module === "object" && module.exports) module.exports = api;
   else globalThis.ValleyList = api;
@@ -51,6 +50,43 @@
       ["R20", "1200 Auburn Ave, Suite 320"],
       ["M2091", "1200 Auburn Ave, Suite 350"],
     ]},
+    {"id": "mercado-district", "name": "Mercado District", "city": "McAllen", "branches": [
+      ["M1151", "4400 N 23rd St #107"],
+      ["M1192", "4400 N 23rd St, Ste 161"],
+      ["M1642", "4400 N 23rd St, Suite 104"],
+      ["M2001", "4400 N 23rd St, Suite 160"],
+      ["V75747b6b91", "4400 N 23rd St Ste 444"],
+    ]},
+    {"id": "downtown-mcallen", "name": "Downtown McAllen", "city": "McAllen", "branches": [
+      ["M1022", "203 S 17th St"],
+      ["M1091", "321 S 17th St"],
+      ["M1092", "1416 Austin Ave"],
+      ["M2312", "221 S 15th St, Suite A1"],
+      ["M2371", "104 S 16th St"],
+      ["R22", "314 S 16th St"],
+      ["V6046886eb2", "116 S 17th St"],
+    ]},
+    {"id": "arts-district", "name": "Main St Arts District", "city": "McAllen", "branches": [
+      ["M1021", "1017 N Main St"],
+      ["R30", "905 N Main St"],
+      ["R31", "920 N Main St, Ste 100"],
+      ["V20cff4b4d5", "701 N Main Street"],
+    ]},
+    {"id": "10th-central", "name": "N 10th, 400–800", "city": "McAllen", "branches": [
+      ["M1102", "819 N 10th St, Suite B"],
+      ["M1301", "401 N 10th St"],
+      ["M1312", "801 N 10th St"],
+      ["M1462", "500 N 10th St"],
+      ["M1631", "609 N 10th St"],
+      ["M1961", "504 N 10th St #B11"],
+      ["M2412", "709 N 10th St"],
+    ]},
+    {"id": "west-expressway", "name": "W Expy, 4000–4100", "city": "McAllen", "branches": [
+      ["M2421", "4129 W Expressway 83, Suite 20"],
+      ["R24", "4013 W Expressway 83"],
+      ["V024c842629", "4117 W Expressway 83"],
+      ["Vcce8fa9df3", "4037 W Expressway 83 Ste 115"],
+    ]},
     {"id": "downtown-brownsville", "name": "Downtown Brownsville", "city": "Brownsville", "branches": [
       ["V3b5d2fad94", "1105 E Adams St"],
       ["R01", "1105 E Washington St"],
@@ -59,12 +95,31 @@
       ["Vcdaa3f6c69", "1212 E Washington St"],
       ["V3fe2171e43", "425 E 10th St"],
     ]},
+    {"id": "downtown-harlingen", "name": "Downtown Harlingen", "city": "Harlingen", "branches": [
+      ["R16", "202 S 1st St"],
+      ["V4003273ae7", "220 E Jackson Ave"],
+      ["Vd7ff9bf468", "102 W Jackson Ave"],
+      ["V083afaeb17", "204 E Jackson"],
+    ]},
+    {"id": "west-griffin", "name": "West Griffin Parkway", "city": "Mission", "branches": [
+      ["M1721", "305 W Griffin Pkwy"],
+      ["M1722", "301 W Griffin Pkwy Ste 1"],
+      ["V03d71ef5d6", "401 W Griffin Parkway"],
+      ["V34502e43c8", "608 W Griffin Pkwy"],
+      ["V854541dc82", "602 W Griffin Pkwy"],
+    ]},
     {"id": "south-jackson", "name": "South Jackson Road", "city": "Pharr", "branches": [
       ["Ve2587fad10", "6615 S Jackson Rd"],
       ["M2012", "6715 S Jackson Rd"],
       ["V95d23939f2", "6811 S Jackson Rd"],
       ["M1532", "6901 S Jackson Rd"],
       ["M2011", "6907 S Jackson Rd"],
+    ]},
+    {"id": "downtown-port-isabel", "name": "Downtown Port Isabel", "city": "Port Isabel", "branches": [
+      ["R39", "110 N Garcia St, Ste B"],
+      ["R40", "207 E Maxan St"],
+      ["V56d6dc761f", "101 W Queen Isabella Blvd"],
+      ["V9f3b4260bd", "418 E Queen Isabella Blvd"],
     ]},
   ];
 
@@ -79,8 +134,45 @@
     return match && match.street === place.street && match.district.city === place.city ? match.district.id : "";
   }
 
+  // Check against the original guide fields, before trimming them for display.
+  const points = new Map();
+  for (const [id, street, city, lat, lon, accuracy] of reviewedPoints()) {
+    const status = accuracy === "site" ? "exact" : "approximate";
+    points.set(id, { street, city, lat, lon, accuracy, status });
+  }
+
+  function pointFor(place) {
+    const point = points.get(place.id);
+    return point && point.street === place.street && point.city === place.city ? point : null;
+  }
+
+  // The browser can return an old or coarse fix even on a one-time request.
+  function positionError(position, now) {
+    const { latitude, longitude, accuracy } = position?.coords || {};
+    if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+        !Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
+        !Number.isFinite(accuracy) || accuracy < 0) return "Couldn’t read your location.";
+    const age = now - position.timestamp;
+    if (!Number.isFinite(position.timestamp) || age < 0 || age > 60000) return "Couldn’t get a fresh location.";
+    if (accuracy > 1000) return "Your location is too imprecise for a nearby search.";
+    return "";
+  }
+
+  // Great-circle miles. Round only for display, never for the radius check or the sort.
+  function milesBetween({ latitude, longitude }, { lat, lon }) {
+    const rad = Math.PI / 180;
+    const h = Math.sin((lat - latitude) * rad / 2) ** 2 +
+      Math.cos(latitude * rad) * Math.cos(lat * rad) * Math.sin((lon - longitude) * rad / 2) ** 2;
+    return 2 * 3958.7613 * Math.asin(Math.sqrt(Math.min(1, h)));
+  }
+
+  function byDistance(nearby, a, b) {
+    return nearby.miles.get(a.id) - nearby.miles.get(b.id);
+  }
+
   // One test per facet. Several picks inside one facet widen it, so food picks are a union.
   const PASSES = {
+    nearby: (it, { nearby }) => !nearby || nearby.miles.get(it.id) <= nearby.radius,
     district: (it, picks) => !picks.district || it.district === picks.district,
     food: (it, picks) => picks.food.size === 0 || it.kinds.some((kind) => picks.food.has(kind)),
     price: (it, picks) => picks.price.size === 0 || picks.price.has(it.tier),
@@ -114,7 +206,7 @@
 
   function searchPool(records, found) {
     return records.filter((it) => !found || found.ids.has(it.id)).map((it) => ({
-      it, key: it.key, kinds: it.kinds, tier: it.tier, district: it.district,
+      it, id: it.id, key: it.key, kinds: it.kinds, tier: it.tier, district: it.district,
       checked: !found || found.places?.has(it.id) ? it.menus > 0 : checkedHit(found, it.id),
     }));
   }
@@ -128,8 +220,10 @@
   // each time a cached answer is displayed, including after a change of district.
   function similarMatches(dishes, picks) {
     const seen = new Set();
-    return dishes.filter(({ it }) => {
-      if (!fits({ ...it, checked: true }, picks) || seen.has(it.key)) return false;
+    const eligible = dishes.filter(({ it }) => fits({ ...it, checked: true }, picks));
+    if (picks.nearby) eligible.sort((a, b) => byDistance(picks.nearby, a.it, b.it));
+    return eligible.filter(({ it }) => {
+      if (seen.has(it.key)) return false;
       seen.add(it.key);
       return true;
     });
@@ -167,6 +261,11 @@
   const fold = (text) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
   const wordsOf = (text) => fold(text).split(/[^a-z0-9]+/).filter(Boolean);
 
+  function withoutLocationHint(text) {
+    const rest = text.replace(/\b(?:near\s+me|around\s+here)\b/gi, "");
+    return rest === text ? text : rest.trim().replace(/\s+/g, " ");
+  }
+
   // Offer a control before treating dollar amounts as street numbers. Only
   // suggest a budget the guide can express exactly with its meal price tiers.
   function searchHint(text, limits, moods) {
@@ -185,10 +284,11 @@
     }
     const mood = Object.keys(moods).find((id) => fold(moods[id]) === fold(q));
     if (mood) return { mood };
-    const city = /\bnear me\b/i.test(q);
+    const rest = withoutLocationHint(q);
+    const city = rest !== q;
     const hours = /\bopen now\b/i.test(q);
     if (city || hours) {
-      return { q: q.replace(/\b(?:near me|open now)\b/gi, "").trim().replace(/ +/g, " "), city, hours };
+      return { q: rest.replace(/\bopen now\b/gi, "").trim().replace(/ +/g, " "), city, hours };
     }
     return null;
   }
@@ -219,8 +319,400 @@
   }
 
   return {
-    districts, districtFor,
+    districts, districtFor, pointFor, positionError, milesBetween, byDistance,
     fits, restaurants, matching, countChoice, moodKept, tierOf, tiers, suggest,
-    isChecked, checkedHit, searchPool, searchRank, similarMatches, searchHint,
+    isChecked, checkedHit, searchPool, searchRank, similarMatches, searchHint, withoutLocationHint,
   };
+
+  // Generated by research/build_nearby.py. See research/geocoding.md for credits and source keys.
+  function reviewedPoints() {
+    return [
+      ["V71a1dbb5e4","700 N Alamo Rd","Alamo",26.192545,-98.121624,"street_range","467","71506179"],
+      ["V3a3359e274","943 S Alamo Rd #101","Alamo",26.168844,-98.126139,"site","2026-03-18","2024-06-27"],
+      ["R04","3302 Coffee Rd","Brownsville",25.941135,-97.470617,"site","2026-06-17","2026-05-21"],
+      ["R05","605 W Elizabeth St","Brownsville",25.913355,-97.511519,"site","2026-06-17","2026-05-21"],
+      ["V3b5d2fad94","1105 E Adams St","Brownsville",25.902959,-97.497263,"site","2026-06-17","2026-05-21"],
+      ["R01","1105 E Washington St","Brownsville",25.902292,-97.497892,"site","2026-06-17","2026-05-21"],
+      ["Ve15df31142","795 Old Port Isabel Rd","Brownsville",25.931437,-97.475774,"site","2026-06-17","2026-05-21"],
+      ["V3fe2171e43","425 E 10th St","Brownsville",25.902137,-97.500075,"site","2026-06-17","2026-05-21"],
+      ["R02","2500 N Expressway 77/83","Brownsville",25.956804,-97.506214,"site","2026-06-17","2026-05-21"],
+      ["Vbf2ecf8062","1309 Silver Ave","Donna",26.165619,-98.049502,"inferred_city","7121477"],
+      ["M1552","601 S 10th Ave","Edinburg",26.296363,-98.164884,"site","2026-03-18","2024-06-27"],
+      ["V2d3bd12e01","224 E University Dr","Edinburg",26.300756,-98.160339,"site","2026-03-18","2024-06-27"],
+      ["R12","403 W Trenton Rd, Unit 8B","Edinburg",26.262025,-98.172843,"street_range","327","632511741"],
+      ["M2341","1715 W Trenton Rd, Ste 106","Edinburg",26.264327,-98.187536,"site","2026-03-18","2024-06-28"],
+      ["R10","1108 S McColl Rd","Edinburg",26.295483,-98.19563,"site","2026-03-18","2024-06-27"],
+      ["M1861","2905 N Closner Blvd","Edinburg",26.330171,-98.157441,"street_range","248","607601536"],
+      ["R13","500 N. Closner Blvd.","Edinburg",26.305468,-98.161562,"street_range","389","607632101"],
+      ["M2022","1201 S Closner Blvd","Edinburg",26.290534,-98.164721,"site","2026-03-18","2024-06-27"],
+      ["M1542","2207 S Business Hwy 281, Unit C","Edinburg",26.281174,-98.167475,"site","2026-03-18","2024-06-27"],
+      ["R11","1911 E University Dr","Edinburg",26.298948,-98.143106,"site","2026-03-18","2024-06-27"],
+      ["M1551","1701 S McColl Rd, Ste 13","Edinburg",26.289903,-98.19766,"inferred_city","7217286"],
+      ["V5b0d7f14e8","225 E. Cano St.","Edinburg",26.300226,-98.161107,"street_range","193","71496416"],
+      ["M2181","1601 W Trenton Rd, Suite G","Edinburg",26.264019,-98.185057,"site","2026-03-18","2024-06-28"],
+      ["M1391","508 W Trenton Rd, Ste G","Edinburg",26.262322,-98.175832,"street_range","1046","632511741"],
+      ["M1701","621 E Cano St","Edinburg",26.299718,-98.156148,"site","2026-03-18","2024-06-27"],
+      ["M2342","524 W University Dr","Edinburg",26.301934,-98.167816,"site","2026-03-18","2024-06-27"],
+      ["M1541","3600 S Sugar Rd, Ste E","Edinburg",26.269951,-98.183486,"street_range","1032","71495954"],
+      ["M1231","2708 S Closner Blvd","Edinburg",26.277298,-98.169309,"street_range","233","607604600"],
+      ["Vf9d22a1cc1","3006 N Closner Blvd","Edinburg",26.331477,-98.156965,"street_range","253","625334767"],
+      ["R14","505 W. University Dr.","Edinburg",26.302404,-98.167173,"site","2026-03-18","2024-06-27"],
+      ["Ve63e978dd2","403 W Trenton Rd, Suite 2A","Edinburg",26.262025,-98.172843,"street_range","326","632511741"],
+      ["V16253362fd","2402 E University Dr","Edinburg",26.297691,-98.138359,"site","2026-03-18","2024-06-28"],
+      ["M1711","1020 W University Dr","Edinburg",26.302648,-98.173233,"site","2026-03-18","2024-06-27"],
+      ["V7b1b6632ab","1908 N Sugar Rd, Ste A","Edinburg",26.322538,-98.174582,"site","2026-03-18","2024-06-27"],
+      ["M1862","1402 N Closner Blvd","Edinburg",26.316362,-98.159617,"street_range","86","657026624"],
+      ["R09","1014 E University Dr","Edinburg",26.29988,-98.152328,"street_range","19","71496579"],
+      ["V0ead8c7e3b","1500 N Closner Blvd","Edinburg",26.319525,-98.159056,"street_range","101","657026624"],
+      ["Vb14b19179b","215 N Broadway St","Elsa",26.295003,-97.993516,"site","2026-03-18","2021-08-02"],
+      ["R16","202 S 1st St","Harlingen",26.191483,-97.695912,"site","2026-06-17","2026-05-21"],
+      ["Vd7ff9bf468","102 W Jackson Ave","Harlingen",26.192981,-97.695745,"site","2026-06-17","2026-05-21"],
+      ["R18","502 S 77 Sunshine Strip","Harlingen",26.188206,-97.680311,"site","2026-06-17","2026-05-21"],
+      ["R17","410 E Tyler Ave","Harlingen",26.189389,-97.69187,"site","2026-06-17","2026-05-21"],
+      ["Vd24067ded8","801 N 13th St","Harlingen",26.200802,-97.68405,"site","2026-06-17","2026-05-21"],
+      ["V01c610525d","2301 S 77 Sunshine Strip","Harlingen",26.171256,-97.671138,"site","2026-06-17","2026-05-21"],
+      ["Vcf1bab01b2","2345 Military Hwy","Hidalgo",26.099293,-98.234924,"street_range","206","637063288"],
+      ["M2041","2900 S McColl Rd","Hidalgo",26.122063,-98.22647,"street_range","243","649800027"],
+      ["V6e9768ffe5","601 E Expressway 83","La Joya",26.247919,-98.473235,"site","2026-03-18","2024-06-28"],
+      ["V572190d83a","679 E Expressway 83","La Joya",26.247719,-98.470395,"site","2026-03-18","2024-06-28"],
+      ["V88b471b3c1","4901 W Expressway 83, Suite 100","McAllen",26.195695,-98.277074,"street_range","383","71558650"],
+      ["V0796d219da","111 E Nolana Ave","McAllen",26.238605,-98.211904,"site","2026-03-18","2024-06-27"],
+      ["M1622","1700 N 10th St, Suite AB","McAllen",26.219142,-98.226476,"site","2026-03-18","2023-04-13"],
+      ["M1312","801 N 10th St","McAllen",26.210962,-98.229057,"site","2026-03-18","2023-04-13"],
+      ["V6fdf7387af","7713 N 10th St","McAllen",26.273246,-98.218487,"inferred_city","7236615"],
+      ["M2051","4701 Buddy Owens Blvd","McAllen",26.249961,-98.265861,"site","2026-03-18","2024-06-28"],
+      ["Vea9fceb736","7517 N 10th St","McAllen",26.271546,-98.218954,"site","2026-03-18","2024-06-27"],
+      ["M1032","301 N Main St, Suite 2","McAllen",26.206815,-98.23429,"site","2026-03-18","2023-04-03"],
+      ["M1161","104 N Bicentennial Blvd","McAllen",26.205657,-98.238359,"site","2026-03-18","2023-04-05"],
+      ["M2092","2901 N 10th St, Suites A/B","McAllen",26.229951,-98.226313,"site","2026-03-18","2023-04-05"],
+      ["R21","1501 N 23rd St","McAllen",26.218607,-98.243576,"site","2026-03-18","2021-08-02"],
+      ["Ve48b2d54c3","113 W Nolana Ave","McAllen",26.24288,-98.259485,"street_range","47","71549998"],
+      ["M1961","504 N 10th St #B11","McAllen",26.208201,-98.228701,"site","2026-03-18","2023-04-03"],
+      ["M1191","200 S 10th St, Suite 102","McAllen",26.20194,-98.231443,"site","2026-03-18","2023-04-05"],
+      ["M2282","4713 N 10th St","McAllen",26.245459,-98.223564,"site","2026-03-18","2024-06-27"],
+      ["M1571","701 E Expressway 83","McAllen",26.188717,-98.21496,"street_range","471","619981653"],
+      ["V5afe8345f8","5248 N 10th St","McAllen",26.25142,-98.221244,"site","2026-03-18","2024-06-27"],
+      ["R24","4013 W Expressway 83","McAllen",26.194804,-98.266913,"street_range","324","639695292"],
+      ["M1411","3420 N 10th St","McAllen",26.234181,-98.223599,"site","2026-03-18","2024-06-27"],
+      ["Veb6c2a6881","701 S Ware Road","McAllen",26.200382,-98.26204,"site","2026-03-18","2023-04-13"],
+      ["M2221","1111 Pecan Blvd","McAllen",26.217822,-98.229244,"site","2026-03-18","2021-08-02"],
+      ["M1012","306 N McColl Rd","McAllen",26.203723,-98.21175,"site","2026-03-18","2024-06-27"],
+      ["M2371","104 S 16th St","McAllen",26.203416,-98.23712,"site","2026-03-18","2023-04-05"],
+      ["R28","5001 N. 10th Street","McAllen",26.248411,-98.222435,"street_range","392","638055986"],
+      ["M1291","1300 Trenton Rd, Suite 380","McAllen",26.269828,-98.221938,"site","2026-03-18","2024-06-27"],
+      ["M1772","4401 N 23rd St","McAllen",26.245565,-98.239197,"site","2026-03-18","2024-06-28"],
+      ["M1022","203 S 17th St","McAllen",26.202617,-98.237752,"site","2026-03-18","2023-04-03"],
+      ["M1111","6300 N Ware Rd","McAllen",26.263134,-98.251545,"site","2026-03-18","2024-06-28"],
+      ["M1652","1001 S 10th St, Ste L","McAllen",26.193799,-98.230812,"site","2026-03-18","2021-08-02"],
+      ["M1981","3701 N Bicentennial Blvd, Ste 130","McAllen",26.239083,-98.234121,"site","2026-03-18","2024-06-28"],
+      ["V00d059d5f0","1924 South Ware Road","McAllen",26.191702,-98.264266,"street_range","140","71523727"],
+      ["M1431","1004 N Ware Rd","McAllen",26.216908,-98.259539,"site","2026-03-18","2023-04-05"],
+      ["V20cff4b4d5","701 N Main Street","McAllen",26.210542,-98.233654,"site","2026-03-18","2023-04-03"],
+      ["M1971","6201 N 10th St","McAllen",26.259366,-98.220923,"site","2026-03-18","2024-06-27"],
+      ["M1011","5221 N 10th St, Suite 270","McAllen",26.251393,-98.222547,"site","2026-03-18","2024-06-27"],
+      ["M2052","2900 Buddy Owens Blvd, Ste B","McAllen",26.248951,-98.24686,"site","2026-03-18","2024-06-28"],
+      ["M1761","4108 N 10th St","McAllen",26.240724,-98.222677,"site","2026-03-18","2024-06-27"],
+      ["M1102","819 N 10th St, Suite B","McAllen",26.210762,-98.228876,"street_range","1056","71501620"],
+      ["Va60c577d04","7913 N 10th St, Suite 150","McAllen",26.274854,-98.218367,"inferred_city","7236618"],
+      ["M1621","1402 S Jackson Rd, Suite 4","McAllen",26.188101,-98.206394,"site","2026-03-18","2024-06-27"],
+      ["M2101","1300 Trenton Rd, Suite 230","McAllen",26.269828,-98.221938,"site","2026-03-18","2024-06-27"],
+      ["R25","4108 N 10th St, Ste 200","McAllen",26.240724,-98.222677,"site","2026-03-18","2024-06-27"],
+      ["M2091","1200 Auburn Ave, Suite 350","McAllen",26.276222,-98.219968,"inferred_city","7214941"],
+      ["M1802","3817 N 10th St #5","McAllen",26.237845,-98.224801,"site","2026-03-18","2024-06-27"],
+      ["R26","4108 N. 10th St, Ste 200","McAllen",26.240724,-98.222677,"site","2026-03-18","2024-06-27"],
+      ["M1642","4400 N 23rd St, Suite 104","McAllen",26.244687,-98.238176,"site","2026-03-18","2024-06-28"],
+      ["M2102","7001 N 10th St, Suite D","McAllen",26.265787,-98.220168,"site","2026-03-18","2024-06-27"],
+      ["M1141","1210 Pecan Blvd","McAllen",26.21854,-98.230819,"site","2026-03-18","2021-08-02"],
+      ["M1471","5401 N 10th St, Suite 129","McAllen",26.252613,-98.222215,"site","2026-03-18","2024-06-27"],
+      ["M1731","5204 N 10th St","McAllen",26.250228,-98.221988,"street_range","411","71514320"],
+      ["V6a3080e28e","705 S 10th St","McAllen",26.196554,-98.230946,"site","2026-03-18","2023-04-03"],
+      ["M1771","6100 N 10th St","McAllen",26.258485,-98.220085,"site","2026-03-18","2024-06-27"],
+      ["M1631","609 N 10th St","McAllen",26.209158,-98.229355,"site","2026-03-18","2023-04-03"],
+      ["M1962","6700 N 23rd St, Suite A","McAllen",26.265191,-98.234697,"site","2026-03-18","2024-06-28"],
+      ["M1651","4620 N 10th St","McAllen",26.24486,-98.222911,"street_range","369","71494625"],
+      ["M1591","24 S 21st St","McAllen",26.204835,-98.242195,"site","2026-03-18","2024-06-28"],
+      ["M2152","6401 S 23rd St Ste 10","McAllen",26.149697,-98.252733,"site","2026-03-18","2024-06-28"],
+      ["M1281","705 N 23rd St","McAllen",26.212028,-98.24484,"site","2026-03-18","2023-04-04"],
+      ["M1921","4120 N 23rd St","McAllen",26.242991,-98.23845,"site","2026-03-18","2024-06-28"],
+      ["M1891","1328 S Jackson Rd Unit 600","McAllen",26.187331,-98.206669,"site","2026-03-18","2024-06-27"],
+      ["Vd4a35fb2bf","2214 Austin Ave","McAllen",26.20499,-98.244673,"site","2026-03-18","2021-08-02"],
+      ["M1342","2000 S McColl Rd","McAllen",26.182904,-98.216566,"site","2026-03-18","2024-06-27"],
+      ["M1262","2000 S McColl Rd Ste J","McAllen",26.182904,-98.216566,"site","2026-03-18","2024-06-27"],
+      ["M1671","5421 N 23rd St","McAllen",26.254029,-98.238374,"site","2026-03-18","2024-06-28"],
+      ["M1092","1416 Austin Ave","McAllen",26.203631,-98.235157,"site","2026-03-18","2021-08-02"],
+      ["V6e582f246f","2633 Pecan Boulevard","McAllen",26.218267,-98.247912,"site","2026-03-18","2021-08-02"],
+      ["M1182","600 N 23rd St","McAllen",26.211181,-98.244191,"site","2026-03-18","2023-04-04"],
+      ["M2151","617 S 15th St","McAllen",26.198011,-98.236283,"site","2026-03-18","2023-04-03"],
+      ["M2281","2901 N 10th St #K","McAllen",26.229951,-98.226313,"site","2026-03-18","2023-04-05"],
+      ["M1101","5120 N 10th St","McAllen",26.249357,-98.221442,"site","2026-03-18","2024-06-27"],
+      ["M1341","620 S Ware Rd","McAllen",26.202876,-98.264131,"site","2026-03-18","2023-04-13"],
+      ["M1031","5000 Pecan Ave, Suite 290","McAllen",26.224386,-98.27347,"inferred_city","7219580"],
+      ["M1801","5101 N 10th St","McAllen",26.249056,-98.222948,"site","2026-03-18","2024-06-27"],
+      ["M1151","4400 N 23rd St #107","McAllen",26.244687,-98.238176,"site","2026-03-18","2024-06-28"],
+      ["M1301","401 N 10th St","McAllen",26.207049,-98.229714,"site","2026-03-18","2023-04-03"],
+      ["R22","314 S 16th St","McAllen",26.201207,-98.237498,"site","2026-03-18","2023-04-03"],
+      ["M1991","10 N Broadway St","McAllen",26.204309,-98.23268,"site","2026-03-18","2021-08-02"],
+      ["M1601","700 S Main St","McAllen",26.197571,-98.235865,"site","2026-03-18","2023-04-03"],
+      ["V4f7545d6ac","1424 E Ridge Rd, Ste 7","McAllen",26.183046,-98.207269,"site","2026-03-18","2024-06-27"],
+      ["R30","905 N Main St","McAllen",26.212311,-98.233121,"street_range","524","71501578"],
+      ["M2001","4400 N 23rd St, Suite 160","McAllen",26.244687,-98.238176,"site","2026-03-18","2024-06-28"],
+      ["R20","1200 Auburn Ave, Suite 320","McAllen",26.276222,-98.219968,"inferred_city","7214941"],
+      ["M2251","4401 W Expy 83","McAllen",26.195461,-98.271751,"street_range","360","71558650"],
+      ["M1511","2263 Pecan Blvd","McAllen",26.21884,-98.242698,"site","2026-03-18","2021-08-02"],
+      ["Vf6fe5c3b37","5520 N 23rd St","McAllen",26.254066,-98.236673,"site","2026-03-18","2024-06-28"],
+      ["M2302","1402 S Jackson Rd #1","McAllen",26.188101,-98.206394,"site","2026-03-18","2024-06-27"],
+      ["M1302","3701 W Expressway 83, Unit 200","McAllen",26.194312,-98.263804,"street_range","308","619981115"],
+      ["M1421","2101 W Nolana Ave","McAllen",26.240676,-98.236056,"street_range","167","71528643"],
+      ["M1732","7017 N 10th St, Suite O1","McAllen",26.264685,-98.219663,"street_range","477","607610877"],
+      ["M1911","7600 N 10th St, Suite 800-H","McAllen",26.271382,-98.216296,"site","2026-03-18","2024-06-27"],
+      ["V024c842629","4117 W Expressway 83","McAllen",26.194993,-98.268237,"street_range","341","619981096"],
+      ["M2301","2301 N 23rd St","McAllen",26.227061,-98.242077,"site","2026-03-18","2021-08-02"],
+      ["M1202","3100 N 23rd St","McAllen",26.233067,-98.240376,"site","2026-03-18","2023-04-04"],
+      ["Vcce8fa9df3","4037 W Expressway 83 Ste 115","McAllen",26.194847,-98.267191,"street_range","328","639695292"],
+      ["Vdeb7fd337a","6700 N 23rd St Ste E","McAllen",26.265191,-98.234697,"site","2026-03-18","2024-06-28"],
+      ["M1951","1411 S 10th St","McAllen",26.190735,-98.231622,"site","2026-03-18","2023-04-04"],
+      ["M1091","321 S 17th St","McAllen",26.201069,-98.238015,"site","2026-03-18","2023-04-03"],
+      ["M1162","7912 N 10th St","McAllen",26.27486,-98.217258,"site","2026-03-18","2024-06-27"],
+      ["V24621e826f","2249 Ebony Ave","McAllen",26.209701,-98.243457,"street_range","191","71562823"],
+      ["M1632","3520 N 10th St","McAllen",26.235495,-98.22405,"site","2026-03-18","2024-06-27"],
+      ["M1432","1126 Pecan Blvd","McAllen",26.218158,-98.229692,"street_range","46","71494445"],
+      ["V06b9598f57","210 N Main St","McAllen",26.20568,-98.234106,"street_range","163","71501543"],
+      ["M1192","4400 N 23rd St, Ste 161","McAllen",26.244687,-98.238176,"site","2026-03-18","2024-06-28"],
+      ["M2121","2101 N 10th St","McAllen",26.222706,-98.227209,"site","2026-03-18","2023-04-04"],
+      ["M1762","10 N Broadway St","McAllen",26.204309,-98.23268,"site","2026-03-18","2021-08-02"],
+      ["M1181","2616 N 10th St","McAllen",26.226948,-98.225963,"street_range","231","71494879"],
+      ["M1681","109 W Nolana Ave","McAllen",26.238211,-98.214493,"street_range","32","71530985"],
+      ["M1941","4109 N 10th St, Ste B","McAllen",26.240691,-98.223752,"street_range","1036","607637623"],
+      ["M1742","608 S 10th St","McAllen",26.197672,-98.231333,"site","2026-03-18","2023-04-03"],
+      ["V12c0888b07","2200 S 10th St Suite B-81","McAllen",26.184469,-98.236289,"site","2026-03-18","2024-06-28"],
+      ["M1781","5401 N 10th St, Suite 111","McAllen",26.252613,-98.222215,"site","2026-03-18","2024-06-27"],
+      ["M1112","4811 N Ware Rd","McAllen",26.251878,-98.254572,"site","2026-03-18","2024-06-28"],
+      ["M1332","1601 W Expy 83","McAllen",26.190015,-98.239102,"street_range","112","619073104"],
+      ["M2241","3716 Pecan Blvd","McAllen",26.220226,-98.260346,"site","2026-03-18","2021-08-02"],
+      ["M2071","120 N Bicentennial Blvd","McAllen",26.205981,-98.238305,"site","2026-03-18","2024-06-28"],
+      ["R29","7824 N 23rd St","McAllen",26.275794,-98.232933,"site","2026-03-18","2024-06-28"],
+      ["M1021","1017 N Main St","McAllen",26.213831,-98.233094,"site","2026-03-18","2023-04-13"],
+      ["M2312","221 S 15th St, Suite A1","McAllen",26.202317,-98.235817,"street_range","183","71501558"],
+      ["M2431","10 N Broadway St","McAllen",26.204309,-98.23268,"site","2026-03-18","2021-08-02"],
+      ["M1412","2210 N 10th St","McAllen",26.223303,-98.22608,"site","2026-03-18","2023-04-04"],
+      ["M1351","2005 US-83 BUS","McAllen",26.205287,-98.240558,"street_range","147","71501147"],
+      ["M2381","8025 N 10th St #180","McAllen",26.276518,-98.218269,"inferred_city","7194682"],
+      ["M1442","316 N 29th St","McAllen",26.210107,-98.252556,"site","2026-03-18","2023-04-04"],
+      ["V135e28f86e","5002 S 23rd St","McAllen",26.162348,-98.253083,"site","2026-03-18","2024-06-28"],
+      ["M2291","2200 Trenton Rd, Unit 6","McAllen",26.269852,-98.231243,"street_range","178","71510722"],
+      ["M1811","3400 N 23rd St","McAllen",26.235962,-98.239615,"site","2026-03-18","2024-06-28"],
+      ["M1131","1005 S 23rd St","McAllen",26.19558,-98.246531,"site","2026-03-18","2021-08-02"],
+      ["M1121","3618 Pecan Blvd","McAllen",26.219802,-98.259123,"site","2026-03-18","2021-08-02"],
+      ["M1821","10 N Broadway St","McAllen",26.204309,-98.23268,"site","2026-03-18","2021-08-02"],
+      ["M1201","4705 N 10th St","McAllen",26.245213,-98.222981,"street_range","373","71494625"],
+      ["M1512","700 S 23rd St","McAllen",26.198598,-98.246558,"site","2026-03-18","2023-04-13"],
+      ["M1501","119 W Nolana Ave","McAllen",26.242583,-98.257574,"street_range","52","71549998"],
+      ["V6046886eb2","116 S 17th St","McAllen",26.203297,-98.238268,"site","2026-03-18","2023-04-05"],
+      ["M1462","500 N 10th St","McAllen",26.207841,-98.228996,"site","2026-03-18","2023-04-03"],
+      ["M2412","709 N 10th St","McAllen",26.210261,-98.229189,"site","2026-03-18","2023-04-03"],
+      ["M1461","4400 N 10th St","McAllen",26.242954,-98.22247,"site","2026-03-18","2024-06-27"],
+      ["V000267fda8","1300 East Nolana Avenue, Suite 100","McAllen",26.235836,-98.201425,"site","2026-03-18","2024-06-27"],
+      ["M2321","1101 US-83 BUS","McAllen",26.203544,-98.231198,"street_range","36","71501677"],
+      ["V04a6598da0","1516 N 23rd St","McAllen",26.218489,-98.243166,"street_range","106","607640817"],
+      ["M1472","2600 W Expressway 83, Suite 10","McAllen",26.193672,-98.25336,"street_range","230","635391945"],
+      ["M1311","6001 N 23rd St","McAllen",26.26004,-98.23705,"site","2026-03-18","2024-06-28"],
+      ["R31","920 N Main St, Ste 100","McAllen",26.212806,-98.232635,"site","2026-03-18","2023-04-13"],
+      ["M2421","4129 W Expressway 83, Suite 20","McAllen",26.195014,-98.268386,"street_range","343","619981096"],
+      ["R32","1402 W 2nd St","Mercedes",26.149767,-97.924117,"street_range","89","71529823"],
+      ["Vd17dca8378","340 W 10th St","Mercedes",26.141932,-97.912586,"street_range","289","71482795"],
+      ["V09ade39d9a","126 N Texas Ave","Mercedes",26.152345,-97.913564,"street_range","66","71482471"],
+      ["R33","342 W 3rd Street","Mercedes",26.148909,-97.91273,"street_range","294","71482604"],
+      ["Vf33c4bcb72","169 N Texas Ave","Mercedes",26.152619,-97.913441,"street_range","120","71482471"],
+      ["V32af4192c4","103 S Texas Ave","Mercedes",26.150615,-97.913533,"street_range","25","71482558"],
+      ["Vb9ca1aede2","509 W 2nd St","Mercedes",26.150027,-97.914919,"street_range","405","71482562"],
+      ["M1722","301 W Griffin Pkwy Ste 1","Mission",26.22938,-98.326347,"site","2026-03-18","2024-06-28"],
+      ["V88f2cff85d","2536 E Griffin Pkwy","Mission",26.222967,-98.27992,"site","2026-03-18","2024-06-28"],
+      ["M1241","215 N Conway Ave","Mission",26.208178,-98.327355,"inferred_city","7080477"],
+      ["Vf22b5fad1e","2308 E 1st St, Suite 2","Mission",26.20134,-98.291176,"street_range","200","656273237"],
+      ["V572e5a97e5","814 W Interstate Hwy 2","Mission",26.204336,-98.337102,"site","2026-03-18","2024-06-28"],
+      ["R34","2414 E Griffin Pkwy","Mission",26.224057,-98.28326,"street_range","214","635735628"],
+      ["M1402","1500 W Griffin Pkwy, Suite E","Mission",26.232074,-98.340629,"street_range","1013","71491639"],
+      ["V3482a94b89","408 North Conway Avenue","Mission",26.209822,-98.32657,"inferred_city","7178286"],
+      ["Vbaa3f63887","2311 North Conway Avenue","Mission",26.233593,-98.322862,"street_range","203","634004844"],
+      ["M1562","2515 Colorado St, Suite 8","Mission",26.191405,-98.284471,"street_range","224","71500155"],
+      ["V8ca6f5b3f3","2507 E Griffin Pkwy","Mission",26.223968,-98.281107,"inferred_city","7235079"],
+      ["M1561","214 E Chimney Rd","Mission",26.165968,-98.333581,"site","2026-03-18","2024-06-28"],
+      ["M2352","801 N Bryan Rd","Mission",26.21142,-98.310267,"street_range","510","71549099"],
+      ["M1401","2509 Colorado St","Mission",26.191441,-98.284709,"street_range","223","71500155"],
+      ["M1871","2020 E Business Highway 83","Mission",26.210619,-98.291987,"inferred_city","7224217"],
+      ["M1721","305 W Griffin Pkwy","Mission",26.229584,-98.326716,"site","2026-03-18","2024-06-28"],
+      ["V34502e43c8","608 W Griffin Pkwy","Mission",26.230372,-98.328325,"street_range","442","71521338"],
+      ["Vbb5dd9365a","523 North Conway Avenue","Mission",26.211398,-98.326698,"inferred_city","6997253"],
+      ["M1872","1906 E Griffin Pkwy","Mission",26.225372,-98.292749,"street_range","136","71511427"],
+      ["V2d4996209d","4415 N Conway Ave, Suite 110","Palmhurst",26.260679,-98.318853,"inferred_city","6989693"],
+      ["M1372","1401 S Jackson Rd Ste 3 & 4","Pharr",26.181015,-98.206478,"site","2026-03-18","2024-06-28"],
+      ["R37","807 S Jackson Rd, Suite 5","Pharr",26.189277,-98.204532,"site","2026-03-18","2024-06-28"],
+      ["Ve2587fad10","6615 S Jackson Rd","Pharr",26.132382,-98.214741,"site","2026-03-18","2024-06-28"],
+      ["V88c8b5fe5a","2900 S Cage Blvd","Pharr",26.162574,-98.190177,"site","2026-03-18","2024-06-27"],
+      ["M1211","101 E Ferguson Ave","Pharr",26.211982,-98.180253,"site","2026-03-18","2024-06-27"],
+      ["R38","807 S Jackson Rd, Suite 6","Pharr",26.189277,-98.204532,"site","2026-03-18","2024-06-28"],
+      ["V95d23939f2","6811 S Jackson Rd","Pharr",26.130914,-98.214991,"site","2026-03-18","2024-06-28"],
+      ["M1212","11 S Cage Blvd","Pharr",26.194382,-98.183743,"site","2026-03-18","2024-06-27"],
+      ["V9c87dc62a5","1536 S Cage Blvd Ste 1","Pharr",26.176541,-98.187544,"site","2026-03-18","2024-06-27"],
+      ["V98cd7b3773","1032 W Sam Houston Blvd Ste 1","Pharr",26.189727,-98.198125,"street_range","26","607648310"],
+      ["M1532","6901 S Jackson Rd","Pharr",26.130506,-98.21506,"site","2026-03-18","2024-06-28"],
+      ["Vf1534905e5","1000 N Cage Blvd","Pharr",26.204729,-98.181913,"site","2026-03-18","2024-06-27"],
+      ["M1691","1300 S Cage Blvd Ste O","Pharr",26.179083,-98.188736,"site","2026-03-18","2024-06-27"],
+      ["M1531","118 S Cage Blvd","Pharr",26.193882,-98.18456,"site","2026-03-18","2024-06-27"],
+      ["R35","500 N Jackson Rd, Suite M","Pharr",26.202349,-98.202033,"site","2026-03-18","2024-06-28"],
+      ["R36","500 N Jackson Road, Suite L2","Pharr",26.202349,-98.202033,"site","2026-03-18","2024-06-28"],
+      ["M2332","3206 S Cage Blvd","Pharr",26.160281,-98.190266,"site","2026-03-18","2024-06-27"],
+      ["M2012","6715 S Jackson Rd","Pharr",26.131567,-98.21488,"site","2026-03-18","2024-06-28"],
+      ["M2011","6907 S Jackson Rd","Pharr",26.130261,-98.215102,"site","2026-03-18","2024-06-28"],
+      ["M1221","503 W Nolana Loop","Pharr",26.233377,-98.183344,"site","2026-03-18","2024-06-27"],
+      ["V3cac889c22","836 N Cage Blvd","Pharr",26.203941,-98.18074,"site","2026-03-18","2024-06-27"],
+      ["Vb68bd0d23f","301 N Veterans Blvd","Pharr",26.195342,-98.167351,"site","2026-03-18","2024-06-27"],
+      ["R40","207 E Maxan St","Port Isabel",26.076946,-97.209425,"site","2026-06-17","2026-05-21"],
+      ["V59425c6844","1683 State Highway 100","Port Isabel",26.072631,-97.225547,"street_range","119","89948091"],
+      ["R39","110 N Garcia St, Ste B","Port Isabel",26.078092,-97.206762,"site","2026-06-17","2026-05-21"],
+      ["R42","205 E Hidalgo Ave","Raymondville",26.482067,-97.781502,"site","2026-03-18","2024-07-02"],
+      ["R41","1695 S 7th St","Raymondville",26.46728,-97.784612,"site","2026-03-18","2024-07-02"],
+      ["R45","747 W Hidalgo Ave","Raymondville",26.481624,-97.79055,"site","2026-03-18","2024-07-02"],
+      ["R44","310 W Hidalgo Ave","Raymondville",26.482081,-97.784118,"site","2026-03-18","2024-07-02"],
+      ["R43","253 S 7th St","Raymondville",26.480347,-97.782657,"street_range","226","88260548"],
+      ["R46","101 N Avasolo St","Rio Grande City",26.377145,-98.813761,"inferred_city","9842356"],
+      ["R48","1419 W Main St","Rio Grande City",26.379196,-98.835384,"street_range","97","657717863"],
+      ["R49","307 N FM 3167","Rio Grande City",26.397966,-98.853853,"inferred_city","9833973"],
+      ["R54","2042 E Grant St","Roma",26.404234,-98.988249,"inferred_city","9841665"],
+      ["R53","1475 E Grant St","Roma",26.402849,-98.994716,"inferred_city","9853309"],
+      ["V0fe6dbe66d","1835 E Grant St","Roma",26.404386,-98.990385,"inferred_city","9851139"],
+      ["R55","190 N Williams Rd","San Benito",26.150315,-97.646229,"street_range","133","89974130"],
+      ["Ve8ef968c89","2912 N Raul Longoria Rd","San Juan",26.223881,-98.150224,"site","2026-03-18","2024-06-28"],
+      ["Vf660bd9ae5","108 E FM 495, Building B, Suite C","San Juan",26.206491,-98.151135,"site","2026-03-18","2022-02-11"],
+      ["M2202","2100 N Raul Longoria Rd","San Juan",26.215188,-98.151448,"site","2026-03-18","2021-08-02"],
+      ["V99e0e280d0","1208 N Raul Longoria Rd","San Juan",26.20373,-98.153715,"site","2026-03-18","2021-08-02"],
+      ["V3537223e27","410 Padre Blvd #111","South Padre Island",26.086771,-97.163691,"site","2026-06-17","2026-05-21"],
+      ["Vee78402ed9","1808 Padre Blvd","South Padre Island",26.097934,-97.165347,"site","2026-06-17","2026-05-21"],
+      ["Va673e229b7","100 E Swordfish St","South Padre Island",26.104849,-97.167786,"site","2026-06-17","2026-05-21"],
+      ["R57","205 W Palm St","South Padre Island",26.096977,-97.168325,"site","2026-06-17","2026-05-21"],
+      ["V583045042f","1313 Padre Blvd","South Padre Island",26.09432,-97.165668,"site","2026-06-17","2026-05-21"],
+      ["R56","202 W Whiting St","South Padre Island",26.104203,-97.169849,"site","2026-06-17","2026-05-21"],
+      ["R60","2303 W Expy 83","Weslaco",26.17229,-98.012821,"street_range","198","619972235"],
+      ["R58","1506 W Pike Blvd","Weslaco",26.16975,-98.005683,"street_range","105","656239524"],
+      ["R62","601 S Texas Blvd","Weslaco",26.155349,-97.990538,"street_range","434","71482354"],
+      ["V91bbfa6fc0","303 S Texas Blvd","Weslaco",26.158973,-97.990609,"street_range","259","71482123"],
+      ["R61","2807 N Texas Blvd","Weslaco",26.187419,-97.991518,"site","2026-03-18","2021-08-02"],
+      ["V4c7f38c605","2224 S 10th St","McAllen",26.182575,-98.234055,"site","2026-03-18","2024-06-28"],
+      ["V207defc5fd","1000 S 10th St","McAllen",26.1941,-98.232078,"site","2026-03-18","2021-08-02"],
+      ["V08d19aac45","4205 N Conway Ave","Palmhurst",26.257393,-98.3198,"site","2026-03-18","2024-06-27"],
+      ["V74f64ce9a0","2200 S 10th St, Ste K04C","McAllen",26.184469,-98.236289,"site","2026-03-18","2024-06-28"],
+      ["V65e7748d4b","3020 N 10th St","McAllen",26.231053,-98.224764,"site","2026-03-18","2023-04-05"],
+      ["V4cff7f6c5c","2420 E Expressway 83","Mission",26.196475,-98.296168,"street_range","215","71523743"],
+      ["Vd522fb7f8d","7805 N 10th St","McAllen",26.274124,-98.218412,"inferred_city","7236617"],
+      ["V8357c25ec0","2200 S 10th St","McAllen",26.184469,-98.236289,"site","2026-03-18","2024-06-28"],
+      ["Vcf33c1d028","3400 N 10th St","McAllen",26.234485,-98.224678,"street_range","290","657041034"],
+      ["V376504ba84","4800 S 23rd St Ste 5","McAllen",26.163963,-98.252793,"site","2026-03-18","2023-04-17"],
+      ["Vce1006af01","2000 N Jackson Rd","Pharr",26.215267,-98.200798,"site","2026-03-18","2024-06-28"],
+      ["V8f2d71d851","1609 S 23rd St","McAllen",26.190443,-98.24709,"site","2026-03-18","2023-04-17"],
+      ["V55c3795e72","3019 N 10th St","McAllen",26.231107,-98.225766,"site","2026-03-18","2023-04-05"],
+      ["Vbd1e7f5bc0","819 N Bryan Rd","Mission",26.211677,-98.31022,"street_range","519","71549099"],
+      ["V03d71ef5d6","401 W Griffin Parkway","Mission",26.22974,-98.327687,"site","2026-03-18","2024-06-28"],
+      ["Vabd3df58c8","601 S 77 Sunshine Strip","Harlingen",26.187125,-97.6796,"site","2026-06-17","2026-05-21"],
+      ["V2288bbd222","905 N Expressway 77/83","Brownsville",25.935936,-97.498538,"site","2026-06-17","2026-05-21"],
+      ["Va719c54c9d","2200 S 10th St","McAllen",26.184469,-98.236289,"site","2026-03-18","2024-06-28"],
+      ["V5f8e05474e","210 N 77 Sunshine Strip","Harlingen",26.194507,-97.679565,"site","2026-06-17","2026-05-21"],
+      ["V1c4df75bcc","1603 E Griffin Pkwy Ste A","Mission",26.226878,-98.297912,"site","2026-03-18","2024-06-28"],
+      ["V51dc0fba6b","7913 N 10th St Ste 190","McAllen",26.274854,-98.218367,"inferred_city","7236618"],
+      ["V124576d87d","2200 S 10th St","McAllen",26.184469,-98.236289,"site","2026-03-18","2024-06-28"],
+      ["V88774bee77","410 Padre Blvd, Ste 102","South Padre Island",26.086771,-97.163691,"site","2026-06-17","2026-05-21"],
+      ["Vdf88a41d03","1126 E Washington St","Brownsville",25.901917,-97.497993,"site","2026-06-17","2026-05-21"],
+      ["Vcd4c3e8b55","701 E Nolana Loop #3A","Pharr",26.232804,-98.169978,"site","2026-03-18","2024-06-27"],
+      ["V9c6ae8f9cb","4100 N 10th St","McAllen",26.240323,-98.223099,"site","2026-03-18","2024-06-27"],
+      ["Ve21055cf18","4304 W Freddy Gonzalez Dr","Edinburg",26.293339,-98.212273,"site","2026-03-18","2024-06-28"],
+      ["Vb3ae930da2","3230 International Blvd","Brownsville",25.910315,-97.474682,"site","2026-06-17","2026-05-21"],
+      ["Vac29867e03","7720 S Cage Blvd","Pharr",26.119987,-98.197075,"site","2026-03-18","2024-06-28"],
+      ["V2f7fd834ac","1704 W University Dr","Edinburg",26.303455,-98.18017,"site","2026-03-18","2024-06-27"],
+      ["V75747b6b91","4400 N 23rd St Ste 444","McAllen",26.244687,-98.238176,"site","2026-03-18","2024-06-28"],
+      ["Vac119e0c85","225 E Cano St","Edinburg",26.300226,-98.161107,"street_range","192","71496416"],
+      ["V7c7c48c108","1233 E Griffin Pkwy","Mission",26.227469,-98.304753,"site","2026-03-18","2024-06-28"],
+      ["V2eb0e3acb8","100 S Bryan Rd","Mission",26.204244,-98.311576,"inferred_city","7190330"],
+      ["Ve3e5bf3568","4325 N Cage Blvd","Pharr",26.230908,-98.178874,"street_range","352","638414681"],
+      ["V64535da0ca","963 US-83 BUS","Alamo",26.18334,-98.121269,"street_range","530","655839252"],
+      ["V0b6f6a7920","180 N La Homa Rd Ste 4","Palmview",26.232795,-98.361649,"inferred_city","7234230"],
+      ["Vaa82b9506f","2825 Pecan Blvd","McAllen",26.218054,-98.251157,"site","2026-03-18","2021-08-02"],
+      ["Vd0b4eb59b5","544 N Alamo Rd","Alamo",26.190093,-98.121789,"inferred_city","7191791"],
+      ["Vac45f65160","4415 N Conway Ave","Palmhurst",26.260679,-98.318853,"inferred_city","6989693"],
+      ["V365bc7e143","4416 N Conway Ave Ste 114","Palmhurst",26.260663,-98.317576,"site","2026-03-18","2024-06-27"],
+      ["V1eb83f20da","2808 W University Dr","Edinburg",26.305426,-98.193428,"site","2026-03-18","2024-06-27"],
+      ["V4241b728cd","214 E Mile 3 Rd","Palmhurst",26.257675,-98.31669,"inferred_city","7088525"],
+      ["V11dffa45cc","8024 N 10th St","McAllen",26.276336,-98.217026,"site","2026-03-18","2024-06-27"],
+      ["V8037dbd640","1923 E Main Ave","Alton",26.284871,-98.294691,"site","2026-03-18","2024-06-27"],
+      ["V598fe664b1","4415 N Conway Ave","Palmhurst",26.260679,-98.318853,"inferred_city","6989693"],
+      ["V9df03e33cc","6706 W Expressway 83","Harlingen",26.187675,-97.755795,"site","2026-06-17","2026-05-21"],
+      ["Va4f022501b","707 N Alamo Rd","Alamo",26.193286,-98.121628,"street_range","483","71506179"],
+      ["Vf4b17714ce","2344 Southmost Rd","Brownsville",25.908596,-97.469487,"street_range","205","89967008"],
+      ["Vdde4c1b37c","420 E Nolana Ave","McAllen",26.237095,-98.209658,"site","2026-03-18","2024-06-27"],
+      ["V3570f0b3ec","2101 N Cage Blvd","Pharr",26.214257,-98.181574,"street_range","166","616943785"],
+      ["Va19ddb9da0","3424 Southmost Rd","Brownsville",25.90176,-97.455767,"street_range","296","657223889"],
+      ["V9399a009ea","1200 E Adams St","Brownsville",25.902072,-97.496668,"site","2026-06-17","2026-05-21"],
+      ["Vdc0ed32458","3065 Boca Chica Blvd","Brownsville",25.921592,-97.473902,"site","2026-06-17","2026-05-21"],
+      ["Vcdaa3f6c69","1212 E Washington St","Brownsville",25.901439,-97.497342,"site","2026-06-17","2026-05-21"],
+      ["V4003273ae7","220 E Jackson Ave","Harlingen",26.192569,-97.693707,"site","2026-06-17","2026-05-21"],
+      ["Va1389b200e","1306 N Ed Carey Drive Ste. 1350","Harlingen",26.170461,-97.674582,"site","2026-06-17","2026-05-21"],
+      ["Vba97a7262a","304 S Sam Houston Blvd","San Benito",26.130132,-97.634018,"site","2026-06-17","2026-05-21"],
+      ["V9f3b4260bd","418 E Queen Isabella Blvd","Port Isabel",26.077292,-97.206742,"site","2026-06-17","2026-05-21"],
+      ["Vf44275b601","2412 Padre Blvd","South Padre Island",26.102323,-97.167066,"site","2026-06-17","2026-05-21"],
+      ["V448deeaed0","1100 Padre Blvd","South Padre Island",26.093037,-97.164806,"site","2026-06-17","2026-05-21"],
+      ["Vf7a95eb759","506 S Arroyo Blvd","Los Fresnos",26.067322,-97.476934,"site","2026-06-17","2026-05-21"],
+      ["V138bf231e5","1001 Town Center Blvd, Suite 6","Weslaco",26.170816,-98.012478,"site","2026-03-18","2024-06-28"],
+      ["Va7609f4331","735 W 2nd St","Mercedes",26.149984,-97.917523,"street_range","489","71482566"],
+      ["Vdf88ddca34","3341 Boca Chica Blvd","Brownsville",25.92131,-97.469036,"site","2026-06-17","2026-05-21"],
+      ["Vf036b33b6f","97 Bass Pro Drive","Harlingen",26.190145,-97.723003,"site","2026-06-17","2026-05-21"],
+      ["V05803b434b","801 Zillock Rd Ste 6-8","San Benito",26.14566,-97.662625,"site","2026-06-17","2026-05-21"],
+      ["Vb681f93c98","204 W Palm St","South Padre Island",26.09733,-97.168375,"site","2026-06-17","2026-05-21"],
+      ["V646918bd39","490 W Main Ave","Raymondville",26.48294,-97.786734,"street_range","380","88260438"],
+      ["V8f82e5cc24","2506 S 77 Sunshine Strip","Harlingen",26.169082,-97.67014,"site","2026-06-17","2026-05-21"],
+      ["V8fd6124e6f","335 W Rodriguez Ave","Raymondville",26.47961,-97.784557,"site","2026-03-18","2024-07-02"],
+      ["Ve979b24fd8","331 N Texas Ave","Mercedes",26.155037,-97.913484,"street_range","282","71482327"],
+      ["Vf298027251","3385 Boca Chica Blvd","Brownsville",25.921229,-97.467588,"site","2026-06-17","2026-05-21"],
+      ["V188172f2aa","3714 Boca Chica Blvd","Brownsville",25.918681,-97.461889,"site","2026-06-17","2026-05-21"],
+      ["V7887362f26","1007 E Hidalgo Ave","Raymondville",26.482404,-97.770451,"site","2026-03-18","2024-07-02"],
+      ["Va907c8ab2f","5025 W Expressway 83 Ste 100","McAllen",26.195549,-98.278397,"street_range","396","71558650"],
+      ["V7f3d88785c","4901 W Expy 83 Unit 175","McAllen",26.195695,-98.277074,"street_range","384","71558650"],
+      ["V54173337b6","310 W Nolana Loop Ste B","Pharr",26.233529,-98.178836,"street_range","1026","634007912"],
+      ["Vf5a569f077","722 E 8th St Ste B","Mission",26.212438,-98.31896,"street_range","1051","71499395"],
+      ["Vedf5da5047","1015 N Texas Blvd #20C","Weslaco",26.171397,-97.991015,"street_range","20","607655640"],
+      ["V636c4c52de","905 N Texas Blvd Ste 100","Weslaco",26.170178,-97.990987,"street_range","525","607655639"],
+      ["Vbc39df0a45","6305 Paredes Line Rd","Brownsville",25.99215,-97.484133,"site","2026-06-17","2026-05-21"],
+      ["Ve84b8fbde1","1524 W Jackson Ave","Harlingen",26.191597,-97.712067,"site","2026-06-17","2026-05-21"],
+      ["Ve2ac7f2bf3","1601 E Interstate Hwy 2","San Juan",26.192294,-98.135374,"site","2026-03-18","2021-10-14"],
+      ["Vb72b6ec01d","321 N Main St","McAllen",26.20736,-98.234198,"site","2026-03-18","2023-04-03"],
+      ["Vb40e8c232e","2017 W Expy 83","Weslaco",26.172292,-98.009825,"street_range","149","657046005"],
+      ["V81e803912d","5 S 11th St Ste A","McAllen",26.203499,-98.231074,"street_range","1042","71501681"],
+      ["V673ec93172","2800 W Expressway 83, Suite 170","McAllen",26.19389,-98.254851,"street_range","235","635391945"],
+      ["V8e0b3fdd2c","2200 S 10th St Ste S03","McAllen",26.184469,-98.236289,"site","2026-03-18","2024-06-28"],
+      ["V66d8fbebc3","2205 Nolana Avenue","McAllen",26.240281,-98.237852,"site","2026-03-18","2024-06-28"],
+      ["Vbcb8eee250","1001 S. 10th St.","McAllen",26.193799,-98.230812,"site","2026-03-18","2021-08-02"],
+      ["V0c2e765b86","501 E Trenton Road","Edinburg",26.261655,-98.166302,"site","2026-03-18","2024-08-23"],
+      ["Ve462f4abbf","604 S Jackson Rd","Edinburg",26.29935,-98.186965,"site","2026-03-18","2024-06-27"],
+      ["Vc576059d41","403 W Trenton Rd","Edinburg",26.262025,-98.172843,"street_range","325","632511741"],
+      ["V7342319796","1601 S Cage Blvd","Pharr",26.176177,-98.186386,"site","2026-03-18","2024-06-27"],
+      ["Vec1c4cf8cc","85 E Alton Gloor Blvd","Brownsville",25.97962,-97.515628,"site","2026-06-17","2026-05-21"],
+      ["V3e184d5f31","603 E Jefferson St","Brownsville",25.907026,-97.500018,"site","2026-06-17","2026-05-21"],
+      ["Vb61f627667","603 Tom Gill Rd","Penitas",26.249367,-98.445743,"site","2026-03-18","2024-06-28"],
+      ["Ve8eecb2931","280 Paredes Line Rd","Brownsville",25.924928,-97.489213,"street_range","234","640583966"],
+      ["V56d6dc761f","101 W Queen Isabella Blvd","Port Isabel",26.075654,-97.210595,"site","2026-06-17","2026-05-21"],
+      ["V472481b569","2200 S 10th St","McAllen",26.184469,-98.236289,"site","2026-03-18","2024-06-28"],
+      ["V1666da3f04","605 E Trenton Road","Edinburg",26.261176,-98.165738,"street_range","439","641458874"],
+      ["V8fee600474","701 W Expressway 83","McAllen",26.188487,-98.228138,"street_range","476","71555925"],
+      ["V20b010b287","3701 N Raul Longoria Rd","San Juan",26.229484,-98.148224,"site","2026-03-18","2021-08-02"],
+      ["V0a59537169","601 S Sam Houston Blvd","San Benito",26.127275,-97.63538,"site","2026-06-17","2026-05-21"],
+      ["Vff82f0e7fa","314 N Shary Rd","Mission",26.203913,-98.286486,"site","2026-03-18","2024-06-28"],
+      ["V12667c3070","4805 S Expressway 77/83","Harlingen",26.159544,-97.679019,"site","2026-06-17","2026-05-21"],
+      ["V4d18c55f43","1200 N Westgate Dr","Weslaco",26.171663,-98.006893,"street_range","57","607628971"],
+      ["V879ab8c14f","1412 E Jackson Ave","McAllen",26.19051,-98.206794,"site","2026-03-18","2024-06-27"],
+      ["Vfb35916106","3817 Pecan Boulevard","McAllen",26.219438,-98.26128,"site","2026-03-18","2021-08-02"],
+      ["V2d5f971729","4703 S Expressway 77/83","Harlingen",26.160271,-97.68027,"site","2026-06-17","2026-05-21"],
+      ["V773bdec4ec","1403 E IH-2","San Juan",26.192691,-98.136713,"site","2026-03-18","2021-12-22"],
+      ["Ve624dad972","1062 W Business 77","San Benito",26.145144,-97.635134,"site","2026-06-17","2026-05-21"],
+      ["Ve03051c6c2","1410 S Cage Blvd","Pharr",26.179034,-98.186772,"street_range","91","657003970"],
+      ["Vbd2b9ac913","3503 N Conway Ave","Mission",26.246365,-98.320737,"street_range","298","634005311"],
+      ["Veec27f5fe4","626 E Interstate Highway 2","Weslaco",26.171995,-97.98464,"inferred_city","7222486"],
+    ];
+  }
 })());

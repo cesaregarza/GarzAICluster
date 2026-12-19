@@ -40,6 +40,21 @@
       <button type="button" class="search-clear" id="q-clear" data-act="unsearch" aria-label="Clear the search" hidden><svg class="x" aria-hidden="true" viewBox="0 0 10 10" focusable="false"><path d="M2 2l6 6M8 2l-6 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
       <ul class="suggest" id="suggest" aria-label="Kinds of food that match" hidden></ul>
     </form>
+    <div id="nearby" role="group" aria-label="Around here" hidden>
+      <button type="button" id="around-here" class="chip-button" data-act="locate" aria-describedby="nearby-status">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="6.5"/><circle cx="10" cy="10" r="1.8"/><path d="M10 1v3m0 12v3M1 10h3m12 0h3"/></svg>
+        <span id="nearby-label">Around here</span>
+      </button>
+      <select id="radius" class="chip-button" aria-label="Search radius" autocomplete="off" hidden>
+        <option value="1">Within 1 mi</option>
+        <option value="3">Within 3 mi</option>
+        <option value="5" selected>Within 5 mi</option>
+        <option value="10">Within 10 mi</option>
+        <option value="25">Within 25 mi</option>
+      </select>
+      <button type="button" id="nearby-clear" class="text-button" data-act="nearby-clear" hidden>Turn off</button>
+      <p class="hint" id="nearby-status" role="status">One location check, used only in this tab.</p>
+    </div>
   </div>
 
   <section class="start wrap" id="start" aria-label="Pick what you want">
@@ -84,6 +99,7 @@
         <span class="sort-wrap">
           <select id="sort" aria-label="Sort" disabled>
             <option value="">Most details first</option>
+            <option value="nearest" hidden disabled>Nearest first</option>
             <option value="price">Lowest price</option>
             <option value="name">Name A to Z</option>
           </select>
@@ -185,6 +201,11 @@
       <dd>Some places list menu items checked on a restaurant menu, pickup menu, delivery app or public listing, each with its source link and the day it was checked. A list can be partial. Cooking methods such as fried or grilled appear only where the source states them, and one item can have several, such as wings that are smoked and then fried. A search like fried wings matches only items with that stated method on the main food, not on a side. Food words in a search must share one dish or one phrase. Item prices are single dishes and stay separate from the meal estimate.</dd>
       <dt>Hours</dt>
       <dd>Copied from sources and easy to go stale. This guide never knows whether a place is open right now.</dd>
+      <dt>Around here</dt>
+      <dd>Each tap asks your browser for one location. This page calculates straight-line distances locally. Valley Table never receives or saves your location. Refreshing the page turns this filter off. A shared link keeps your ordinary filters.</dd>
+      <dt>Restaurant locations</dt>
+      <dd>Distances are approximate. Several restaurants can share an address point. An estimated site uses a street range or an inferred city. Branches without a reviewed position appear only when Around here is off.</dd>
+      <dd>Address points from the Texas Geographic Information Office, StratMap Address Points, July 28, 2026, and contributing 911 districts (CC0 1.0). Street ranges from the U.S. Census Bureau Geocoder, Public_AR_Current 4, December 18, 2026. City boundaries from Census TIGERweb, January 1, 2026. Valley Table matched and classified the addresses. No agency endorsement is implied.</dd>
     </dl>
   </div>
 </section>

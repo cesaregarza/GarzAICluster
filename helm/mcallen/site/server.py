@@ -198,7 +198,6 @@ SECURITY_HEADERS = {
     ),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
     "X-Frame-Options": "DENY",
@@ -1296,10 +1295,12 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         self.send(code, ("%s\n" % (message or "Error")).encode(), "text/plain; charset=utf-8")
 
-    def send(self, status, body=b"", content_type=None, headers=None):
+    def send(self, status, body=b"", content_type=None, headers=None, *, guide_page=False):
         self.send_response(status)
         for key, value in SECURITY_HEADERS.items():
             self.send_header(key, value)
+        location = "(self)" if guide_page else "()"
+        self.send_header("Permissions-Policy", f"camera=(), microphone=(), geolocation={location}, payment=(), usb=()")
         if content_type:
             self.send_header("Content-Type", content_type)
         for key, value in (headers or {}).items():
@@ -1315,17 +1316,18 @@ class Handler(BaseHTTPRequestHandler):
         self.send(status, body, "application/json", {"Cache-Control": "no-store"})
 
     def send_asset(self, asset: Asset, status: int = 200, cache: str = "no-cache"):
+        guide_page = asset is self.app.assets["/"]
         headers = {"Cache-Control": cache, "Vary": "Accept-Encoding"}
         if status == 200:
             headers["ETag"] = asset.etag
             tags = [t.strip() for t in self.headers.get("If-None-Match", "").split(",")]
             if asset.etag in tags or "*" in tags:
-                return self.send(304, headers=headers)
+                return self.send(304, headers=headers, guide_page=guide_page)
         body = asset.body
         if asset.gzipped is not None and self._accepts_gzip():
             body = asset.gzipped
             headers["Content-Encoding"] = "gzip"
-        self.send(status, body, asset.content_type, headers)
+        self.send(status, body, asset.content_type, headers, guide_page=guide_page)
 
     def _accepts_gzip(self) -> bool:
         for part in self.headers.get("Accept-Encoding", "").split(","):
