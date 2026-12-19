@@ -45,8 +45,13 @@ Standard library only. This module never imports the server.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
+import sys
+import threading
+import time
 import unicodedata
 from typing import NamedTuple
 
@@ -54,6 +59,7 @@ import place
 import semantic
 
 MAX_RESULTS = 12
+REPORT_EVERY = 20  # completed live ranking attempts per anonymous summary
 
 # Live ranking thresholds (cosine similarity). Tune against the built index.
 MIN_FOOD = 0.35  # the phrase names a food or a cooking method
@@ -289,8 +295,8 @@ def element(rid: str, it: dict) -> dict:
     }}
 
 
-def result(direct: list, related: list, status: str) -> dict:
-    return {"direct": direct, "related": related, "status": status}
+def result(direct, related: list, status: str) -> dict:
+    return {"direct": [element(rid, it) for rid, it in direct], "related": related, "status": status}
 
 
 def firsts(entries) -> list[dict]:
@@ -319,6 +325,48 @@ class Plan(NamedTuple):
     alt: object = None  # the phrase with a sandwich for its chicken burger, or None
 
 
+def ranking_tag(query: str, typesafe: bool) -> bytes:
+    """Both parsers read folded words. Providers casefold but keep accents."""
+    inputs = (re.findall(r"\w+", fold(query)), semantic.normalize(query), typesafe)
+    return hashlib.sha256(json.dumps(inputs).encode()).digest()
+
+
+class Ranking(NamedTuple):
+    """References into one read-only guide before Jev. Never retain a phrase or a reply."""
+    direct: tuple[tuple[str, dict], ...]
+    related: tuple[dict, ...]
+    exact: frozenset[int]  # whole-title positions exempt from screening
+
+
+class Timings:
+    """Wall time includes provider waits. Discard each batch after reporting."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._hits = self._misses = 0
+        self._hit_ms = self._miss_ms = 0.0
+
+    def record(self, started: float, *, hit: bool) -> None:
+        elapsed_ms = 1000 * (time.monotonic() - started)
+        with self._lock:
+            if hit:
+                self._hits += 1
+                self._hit_ms += elapsed_ms
+            else:
+                self._misses += 1
+                self._miss_ms += elapsed_ms
+            if self._hits + self._misses < REPORT_EVERY:
+                return
+            summary = (f"similar dishes ranking_hits={self._hits} hit_ms={self._hit_ms:.1f} "
+                       f"ranking_misses={self._misses} miss_ms={self._miss_ms:.1f}\n")
+            self._hits = self._misses = 0
+            self._hit_ms = self._miss_ms = 0.0
+        try:
+            sys.stderr.write(summary)
+        except Exception:  # a failed report must not discard the completed ranking
+            pass
+
+
 class Explorer:
     def __init__(self, guide, root: str):
         self.guide = guide
@@ -340,6 +388,8 @@ class Explorer:
         except Exception:  # a missing or stale index leaves live ranking off, never the site
             self.embeddings = None
         self.jev = semantic.Jev(self.embeddings) if self.available else None
+        self._rankings = semantic.Cache()
+        self._timings = Timings()
 
     @property
     def available(self) -> bool:
@@ -373,40 +423,61 @@ class Explorer:
             cands = [e for e in self.entries if vibe in e["vibes"] and not e["skip"]]
             return result([], self.by_vibe(cands, [vibe]), "local")
 
+        started = time.monotonic()
         query = (query or "").strip()
         if refused(query):  # before any search or provider call, whether or not live ranking is on
             return result([], [], "local")
+        live = not local and self.available
+        if live:
+            tag = ranking_tag(query, typesafe)
+            cached = self._rankings.get(tag)
+            if cached is not None:
+                out = self.live_result(query, typesafe, cached)
+                self._timings.record(started, hit=True)
+                return out
+
         picks = self.direct(query)
-        direct = [element(rid, it) for rid, it in list(picks.values())[:MAX_RESULTS]]
+        direct = tuple(list(picks.values())[:MAX_RESULTS])
         taken = set(list(picks)[:MAX_RESULTS])
         p = self.plan(query)
         cands = [e for e in self.entries if e["key"] not in taken and self.fits(e, p)] if p else []
         if not cands:
             return result(direct, [], "local")
-        if local or not self.available:
+        if not live:
             related = self.by_local(cands, p)
             return result(direct, related, "local" if local or related else "unavailable")
-        scores, status = self.scores(query)
+        scores, status = self.scores(query, cands)
         if scores is None:
-            return result(direct, self.by_local(cands, p), status)
-        related = self.by_score(cands, scores, None if p.vibes else p.floor, p.key)
-        if typesafe and self.typesafe:
-            related = self.screen(query, related, p.key)
-        return result(direct, elements(related), status)
+            out = result(direct, self.by_local(cands, p), status)
+        else:
+            related = self.by_score(cands, scores, None if p.vibes else p.floor, p.key)
+            exact = frozenset(e["order"] for e in related if self.exact(e, p.key))
+            ranking = Ranking(direct, tuple(related), exact)
+            self._rankings.store(tag, ranking)
+            out = self.live_result(query, typesafe, ranking)
+        self._timings.record(started, hit=False)
+        return out
 
-    def screen(self, query: str, related: list[dict], key: frozenset) -> list[dict]:
+    def live_result(self, query: str, typesafe: bool, ranking: Ranking) -> dict:
+        """Only Jev caches decisions. A failed check can run again on a ranking hit."""
+        related = ranking.related
+        if typesafe and self.typesafe:
+            related = self.screen(query, related, ranking.exact)
+        return result(ranking.direct, elements(related), "ok")
+
+    def screen(self, query: str, related: tuple[dict, ...], exact: frozenset[int]) -> tuple[dict, ...]:
         """Screen the final shortlist only. Keep whole-title matches, including aliases."""
         def label(e):
             return e["it"]["dish"], tuple(sorted(e["it"]["methods"]))
 
-        labels = list(dict.fromkeys(label(e) for e in related if not self.exact(e, key)))
+        labels = list(dict.fromkeys(label(e) for e in related if e["order"] not in exact))
         if not labels:
             return related
         try:
             rejected = self.jev.rejected(query, labels)
         except Exception:  # quota, timeout or a bad reply leaves every suggestion in place
             return related
-        return [e for e in related if label(e) not in rejected]
+        return tuple(e for e in related if label(e) not in rejected)
 
     def direct(self, query: str) -> dict:
         """Brand key -> (id, item) for exact checked matches, in search order, preferring a priced item."""
@@ -460,18 +531,19 @@ class Explorer:
             return any(f in e["foods"] for f in p.foods)
         return not p.vibes or any(v in e["vibes"] for v in p.vibes)
 
-    def scores(self, query: str):
-        """(similarities, "ok") or (None, status). Provider problems never escape."""
+    def scores(self, query: str, cands: list[dict]):
+        """Similarities by original menu position, or (None, status) on failure."""
+        positions = [e["order"] for e in cands]
         try:
-            scores = list(self.embeddings.nearest(query))
+            scores = list(self.embeddings.nearest(query, positions))
         except semantic.Limited:
             return None, "limited"
         except Exception:
             return None, "unavailable"
-        if len(scores) != len(self.entries) or not all(
+        if len(scores) != len(positions) or not all(
                 isinstance(s, (int, float)) and math.isfinite(s) for s in scores):
             return None, "unavailable"
-        return scores, "ok"
+        return dict(zip(positions, scores)), "ok"
 
     @staticmethod
     def exact(e: dict, key: frozenset) -> bool:
@@ -497,7 +569,7 @@ class Explorer:
         return elements(firsts(e for _, e in ranked))
 
     @classmethod
-    def by_score(cls, cands: list[dict], scores: list[float], floor: float | None, key: frozenset) -> list[dict]:
+    def by_score(cls, cands: list[dict], scores: dict[int, float], floor: float | None, key: frozenset) -> list[dict]:
         """Whole-title matches first, then best by similarity. A floor of None keeps every candidate."""
         ranked = sorted(cands, key=lambda e: (not cls.exact(e, key), -round(scores[e["order"]], TIE_DIGITS),
                                               e["it"]["price"] is None, e["order"]))
