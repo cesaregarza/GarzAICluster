@@ -1280,7 +1280,7 @@ p.extra-block {
   color: var(--vt-muted);
 }
 
-/* ---- sheets: the food selector and the narrowing controls ---- */
+/* ---- sheets ---- */
 
 .sheet {
   position: fixed;
@@ -1303,6 +1303,19 @@ p.extra-block {
 
 .sheet::backdrop {
   background: rgb(0 0 0 / 0.5);
+}
+
+#location-prompt {
+  width: min(384px, calc(100% - 32px));
+  height: fit-content;
+  max-height: calc(100% - 32px);
+  margin: auto;
+  border: 1px solid var(--vt-control-border);
+  border-radius: var(--vt-radius-card);
+}
+
+#location-detail {
+  margin: 0;
 }
 
 /* The narrowing controls are short, so on a phone their sheet rises from the bottom edge. */
