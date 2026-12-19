@@ -42,6 +42,7 @@
   const ui = {
     intro: $("intro"), summary: $("summary"), form: $("search"), q: $("q"), qClear: $("q-clear"), suggest: $("suggest"),
     locate: $("around-here"), radius: $("radius"), nearbyClear: $("nearby-clear"), nearbyStatus: $("nearby-status"),
+    locationPrompt: $("location-prompt"),
     start: $("start"), startShow: $("start-show"), browse: $("browse"), side: $("side"),
     chips: $("chips"), chipPrice: $("chip-price-text"), chipMenus: $("chip-menus"), moodBar: $("mood-bar"),
     section: $("results-section"), count: $("list-title"), sub: $("list-sub"), tools: $("list-tools"),
@@ -397,7 +398,8 @@
       syncNearby();
       changed(true);
     };
-    const fail = (error) => finish(null, error?.code === 1 ? "Location access was denied."
+    const fail = (error) => finish(null, error?.code === 1
+      ? "Location access was denied. Set Location to Ask for this site (iPhone Safari → Page Menu → Website Settings)."
       : error?.code === 3 ? "The location check timed out." : "Location is unavailable.");
     // Browser timeouts may exclude time waiting for permission.
     job.timer = setTimeout(() => fail({ code: 3 }), 15000);
@@ -764,7 +766,7 @@
     else button.removeAttribute("aria-disabled");
   }
 
-  // Everything that shows a pick or a count, on the start page, in the sidebar and in both sheets.
+  // Everything that shows a pick or a count on the start page, in the sidebar and in the filter sheets.
   function syncControls() {
     syncDistricts();
     for (const node of document.querySelectorAll(".food-line-text")) {
@@ -1285,7 +1287,16 @@
   }
 
   const ACTIONS = {
-    locate: requestLocation,
+    locate() {
+      // Safari may not focus a tapped button. Give the dialog a return target.
+      ui.locate.focus({ preventScroll: true });
+      ui.locationPrompt.showModal();
+    },
+    "use-location"() {
+      if (!ui.locationPrompt.open || locating) return;
+      ui.locationPrompt.close();
+      requestLocation(); // Keep the browser request in the confirmation click.
+    },
     "nearby-clear"() {
       const active = Boolean(state.nearby);
       forgetNearby();
@@ -1469,7 +1480,7 @@
       foodView.typed = ui.foodQ.value.trim();
       renderFood();
     });
-    for (const sheet of [ui.food, ui.narrow]) {
+    for (const sheet of [ui.food, ui.narrow, ui.locationPrompt]) {
       // A click on the backdrop lands on the dialog itself, outside its content.
       sheet.addEventListener("click", (e) => {
         if (e.target === sheet) dismiss(sheet);
@@ -1492,6 +1503,7 @@
       });
     }
     window.addEventListener("pagehide", () => {
+      ui.locationPrompt.close();
       if (state.nearby || locating) {
         closeSheets();
         forgetNearby();
@@ -1519,8 +1531,12 @@
     // Back or forward to an entry with other picks reads them from its address.
     // A hash-only step with the same picks keeps the shown rows and open branch lists.
     window.addEventListener("popstate", () => {
+      ui.locationPrompt.close();
       const next = parseUrl();
-      if (urlFor(next.picks, next.view) === urlFor(state, view)) return;
+      if (urlFor(next.picks, next.view) === urlFor(state, view)) {
+        if (locating) ACTIONS["nearby-clear"]();
+        return;
+      }
       if (state.nearby || locating) forgetNearby();
       clearTimeout(timer);
       timer = 0;

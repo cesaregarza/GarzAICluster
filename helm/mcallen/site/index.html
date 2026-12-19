@@ -41,7 +41,7 @@
       <ul class="suggest" id="suggest" aria-label="Kinds of food that match" hidden></ul>
     </form>
     <div id="nearby" role="group" aria-label="Around here" hidden>
-      <button type="button" id="around-here" class="chip-button" data-act="locate" aria-describedby="nearby-status">
+      <button type="button" id="around-here" class="chip-button" data-act="locate" aria-haspopup="dialog" aria-describedby="nearby-status">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="6.5"/><circle cx="10" cy="10" r="1.8"/><path d="M10 1v3m0 12v3M1 10h3m12 0h3"/></svg>
         <span id="nearby-label">Around here</span>
       </button>
@@ -202,7 +202,7 @@
       <dt>Hours</dt>
       <dd>Copied from sources and easy to go stale. This guide never knows whether a place is open right now.</dd>
       <dt>Around here</dt>
-      <dd>Each tap asks your browser for one location. This page calculates straight-line distances locally. Valley Table never receives or saves your location. Refreshing the page turns this filter off. A shared link keeps your ordinary filters.</dd>
+      <dd>Tap Around here or Update, then Use my location for a single check. Your browser may remember your permission choice. This page calculates straight-line distances locally. Valley Table never receives or saves your location. Refreshing the page turns this filter off. A shared link keeps your ordinary filters.</dd>
       <dt>Restaurant locations</dt>
       <dd>Distances are approximate. Several restaurants can share an address point. An estimated site uses a street range or an inferred city. Branches without a reviewed position appear only when Around here is off.</dd>
       <dd>Address points from the Texas Geographic Information Office, StratMap Address Points, July 28, 2026, and contributing 911 districts (CC0 1.0). Street ranges from the U.S. Census Bureau Geocoder, Public_AR_Current 4, December 18, 2026. City boundaries from Census TIGERweb, January 1, 2026. Valley Table matched and classified the addresses. No agency endorsement is implied.</dd>
@@ -240,6 +240,17 @@
     <p>The same data is available as one JSON file at <a href="/api/restaurants">/api/restaurants</a>.</p>
   </div>
 </section>
+
+<dialog class="sheet" id="location-prompt" aria-labelledby="location-title" aria-describedby="location-detail">
+  <div class="sheet-head">
+    <h2 id="location-title">Find restaurants nearby?</h2>
+  </div>
+  <p class="sheet-body" id="location-detail">We’ll check your location once to show distances. Your location stays in this tab. Your browser may ask for permission.</p>
+  <div class="sheet-foot">
+    <button type="button" class="text-button" data-act="close" autofocus>Not now</button>
+    <button type="button" class="primary wide" data-act="use-location">Use my location</button>
+  </div>
+</dialog>
 
 <dialog class="sheet food" id="food" aria-labelledby="food-title">
   <div class="sheet-head">
