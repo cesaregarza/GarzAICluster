@@ -4,8 +4,8 @@ research/build_index.py embeds, offline, the exact ordered texts that
 discovery.corpus() returns and writes them to menu.idx: compact signed 8-bit
 vectors behind a header and checksum that bind the model, the dimensions and
 those exact inputs. At runtime one visitor phrase at a time goes to the
-embeddings API under fixed per-process quotas and comes back as one cosine
-similarity per corpus text.
+embeddings API under fixed per-process quotas. Each distinct eligible vector
+is scored once.
 
 An optional second lookup asks TypeSafe's Jev about the checked dishes on
 the resulting shortlist. Each provider has a dedicated key file, quota and
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import array
 import collections
+import functools
 import hashlib
 import hmac
 import http.client
@@ -215,9 +216,15 @@ def request_embeddings(key: str, texts: list[str], *, timeout: float) -> list[li
         raise Unavailable() from None
 
 
+@functools.cache
+def _tls_context() -> ssl.SSLContext:
+    """Load the system trust store on first use. Leave the shared defaults untouched."""
+    return ssl.create_default_context()
+
+
 def _post(host: str, path: str, key: str, body: bytes, cap: int, timeout: float) -> tuple[int, bytes]:
     deadline = time.monotonic() + timeout
-    conn = http.client.HTTPSConnection(host, 443, timeout=timeout, context=ssl.create_default_context())
+    conn = http.client.HTTPSConnection(host, 443, timeout=timeout, context=_tls_context())
     try:
         conn.request("POST", path, body=body, headers={
             "Authorization": "Bearer " + key,
@@ -363,12 +370,38 @@ def normalize(query) -> str:
     return " ".join(text.split())
 
 
-class _CachedLookup:
-    """Separate caches of vectors or decisions. Neither retains phrases or dish labels."""
+class Cache:
+    """Bounded, expiring values keyed by digest. Hits do not extend the lifetime."""
 
     def __init__(self):
         self._lock = threading.Lock()
         self._cache: collections.OrderedDict = collections.OrderedDict()
+
+    def get(self, tag: bytes):
+        with self._lock:
+            return self._get_locked(tag)
+
+    def _get_locked(self, tag: bytes):
+        hit = self._cache.get(tag)
+        if hit is not None:
+            if hit[0] > _now():
+                return hit[1]
+            del self._cache[tag]
+        return None
+
+    def store(self, tag: bytes, value) -> None:
+        with self._lock:
+            self._cache[tag] = (_now() + CACHE_TTL, value)
+            self._cache.move_to_end(tag)
+            while len(self._cache) > CACHE_SIZE:
+                self._cache.popitem(last=False)
+
+
+class _CachedLookup(Cache):
+    """Separate caches of vectors or decisions. Neither retains phrases or dish labels."""
+
+    def __init__(self):
+        super().__init__()
         self._pending: set[bytes] = set()
 
     def _lookup(self, tag: bytes, gate: Gate, timeout: float, call, *, deduplicate=False):
@@ -379,11 +412,9 @@ class _CachedLookup:
         """
         deadline = time.monotonic() + timeout
         with self._lock:
-            hit = self._cache.get(tag)
+            hit = self._get_locked(tag)
             if hit is not None:
-                if hit[0] > _now():
-                    return hit[1]
-                del self._cache[tag]
+                return hit
             if tag in self._pending:
                 raise Limited()
             gate.enter()
@@ -405,7 +436,7 @@ class _CachedLookup:
                 value = call()
                 if time.monotonic() >= deadline:
                     raise Unavailable()
-                self._store(tag, value)
+                self.store(tag, value)
                 box.append(value)
             except Limited:
                 box.append(Limited)
@@ -426,16 +457,9 @@ class _CachedLookup:
             raise result()
         return result
 
-    def _store(self, tag: bytes, value) -> None:
-        with self._lock:
-            self._cache[tag] = (_now() + CACHE_TTL, value)
-            self._cache.move_to_end(tag)
-            while len(self._cache) > CACHE_SIZE:
-                self._cache.popitem(last=False)
-
 
 class Embeddings(_CachedLookup):
-    """Cosine similarity of a phrase to every corpus text.
+    """Cosine similarity of a phrase to selected corpus texts.
 
     available is False when the index or key is missing, malformed or does not
     match the texts; problem then names which ("index" or "key").
@@ -462,18 +486,22 @@ class Embeddings(_CachedLookup):
         self._scales = [1 / math.sqrt(sum(x * x for x in v)) for v in vectors]
         self.available = True
 
-    def nearest(self, query: str) -> list[float]:
-        """One cosine similarity per original text, duplicates included, in order."""
+    def nearest(self, query: str, positions: list[int] | None = None) -> list[float]:
+        """One score per requested position, preserving order and duplicates. Default to all."""
         if not self.available:
             raise Unavailable()
+        slots = self._slots if positions is None else [self._slots[i] for i in positions]
+        if not slots:
+            return []
         text = normalize(query)
         if not text or len(text) > MAX_QUERY_CHARS:
             raise Unavailable()
         tag = hashlib.sha256(text.encode("utf-8")).digest()
         vector = self._lookup(tag, _GATE, QUERY_TIMEOUT,
                               lambda: request_embeddings(self._key, [text], timeout=QUERY_TIMEOUT)[0])
-        sims = [sum(map(operator.mul, vector, v)) * s for v, s in zip(self._vectors, self._scales)]
-        return [sims[i] for i in self._slots]
+        sims = {i: sum(map(operator.mul, vector, self._vectors[i])) * self._scales[i]
+                for i in dict.fromkeys(slots)}
+        return [sims[i] for i in slots]
 
 
 class Jev(_CachedLookup):
