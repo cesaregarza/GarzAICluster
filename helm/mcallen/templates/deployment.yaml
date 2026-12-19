@@ -149,7 +149,7 @@ spec:
           secret:
             secretName: mcallen-jev
             optional: true
-            defaultMode: 0440
+            defaultMode: 288  # 0440, unambiguous in both YAML 1.1 and 1.2
             items:
               - key: api-key
                 path: api-key

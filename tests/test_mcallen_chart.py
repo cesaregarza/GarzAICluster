@@ -29,8 +29,7 @@ class McAllenChartTests(unittest.TestCase):
                 flags = f"semantic.enabled={semantic},jev.enabled={jev}".lower()
                 result = render("--set", flags)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                # Kubernetes interprets 0440 as octal in a YAML 1.1 document.
-                deployment = YAML(typ="safe").load("%YAML 1.1\n" + result.stdout)
+                deployment = YAML(typ="safe").load(result.stdout)
                 pod = deployment["spec"]["template"]["spec"]
                 self.assertFalse(pod.get("initContainers"))
                 [web] = pod["containers"]
