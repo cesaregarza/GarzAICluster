@@ -244,6 +244,7 @@
       byId: new Map(records.map((it) => [it.id, it])),
       menus: records.some((it) => it.menus > 0),
       live: data.explore === true, // similar dishes may send a phrase to the embedding service
+      typesafe: data.explore === true && data.typesafe === true,
       updated: day(data.updated),
       limits,
       tiers: tiers(limits),
@@ -842,7 +843,10 @@
   const similarKey = () => "similar:" + state.q;
   const askSimilar = () => {
     asked.delete(similarKey());
-    ask(similarKey(), guide.live ? { query: state.q } : { local: true, query: state.q });
+    const body = { query: state.q };
+    if (!guide.live) body.local = true;
+    else if (guide.typesafe) body.typesafe = true;
+    ask(similarKey(), body);
     render();
   };
 
@@ -890,6 +894,11 @@
       : similarCopy(answer, picks.length, groups.length ? "more " : "");
     ui.similarTitle.textContent = title;
     ui.similarText.textContent = text;
+    if (canAsk && guide.live) {
+      ui.similarText.textContent += guide.typesafe
+        ? " This sends your phrase to OpenAI and may send it with dish names and cooking methods to TypeSafe."
+        : " This sends your phrase to OpenAI.";
+    }
     ui.similarAsk.hidden = !canAsk;
     ui.similarAsk.textContent = answer && answer.failed ? "Try again" : "Find similar dishes";
     if (waiting) ui.similarAsk.setAttribute("aria-disabled", "true");

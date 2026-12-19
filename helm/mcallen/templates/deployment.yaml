@@ -2,6 +2,12 @@
 {{- $semantic := .Values.semantic.enabled -}}
 {{- $index := .Files.Get "site/menu.idx" -}}
 {{- $keyDir := "/var/run/secrets/valley-table" -}}
+{{- $jevEnabled := (.Values.jev | default dict).enabled -}}
+{{- if not (kindIs "bool" $jevEnabled) -}}
+{{- fail "jev.enabled must be true or false" -}}
+{{- end -}}
+{{- $jev := and $semantic $jevEnabled -}}
+{{- $jevDir := "/var/run/secrets/valley-table-jev" -}}
 {{- $hours := include "mcallen.hoursEnabled" . -}}
 {{- $hoursDir := "/var/run/valley-hours" -}}
 apiVersion: apps/v1
@@ -33,7 +39,7 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
         {{- if $semantic }}
-        # Gives the mounted key file group 65532 so mode 0440 is readable.
+        # Gives the mounted key files group 65532 so mode 0440 is readable.
         fsGroup: 65532
         {{- end }}
         seccompProfile:
@@ -67,6 +73,10 @@ spec:
             - name: VALLEY_TABLE_OPENAI_KEY_FILE
               value: {{ printf "%s/api-key" $keyDir | quote }}
             {{- end }}
+            {{- if $jev }}
+            - name: VALLEY_TABLE_TYPESAFE_KEY_FILE
+              value: {{ printf "%s/api-key" $jevDir | quote }}
+            {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.targetPort }}
@@ -99,6 +109,11 @@ spec:
               mountPath: {{ $keyDir }}
               readOnly: true
             {{- end }}
+            {{- if $jev }}
+            - name: jev-key
+              mountPath: {{ $jevDir }}
+              readOnly: true
+            {{- end }}
             {{- if $hours }}
             # The whole directory, never a subPath, so the kubelet swaps in new data without a restart.
             - name: hours
@@ -124,6 +139,16 @@ spec:
         - name: embeddings-key
           secret:
             secretName: mcallen-embeddings
+            defaultMode: 0440
+            items:
+              - key: api-key
+                path: api-key
+        {{- end }}
+        {{- if $jev }}
+        - name: jev-key
+          secret:
+            secretName: mcallen-jev
+            optional: true
             defaultMode: 0440
             items:
               - key: api-key

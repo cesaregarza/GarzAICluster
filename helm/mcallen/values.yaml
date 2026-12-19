@@ -22,9 +22,14 @@ site:
 # site/menu.idx in the promoted app commit (render fails otherwise) and the
 # Secret mcallen-embeddings with key api-key already in the namespace before
 # deploy. The pod reads only that key as a file. Never put key material here.
-# Set false to turn off only live embeddings; local phrase search and mood
-# presets stay available.
+# Set false to remove both search keys. Local phrases and mood presets remain.
 semantic:
+  enabled: true
+
+# Screen live semantic suggestions with Jev. Requires semantic.enabled and the
+# dedicated mcallen-jev Secret (api-key). Missing credentials or setting this to
+# false leave live embedding results available without the additional filter.
+jev:
   enabled: true
 
 # Weekly hours between promotions. On, the pod mounts key guide.snapshot of
