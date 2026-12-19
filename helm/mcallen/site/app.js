@@ -4,6 +4,7 @@
 // The list rules and every count come from /list.js, which loads first.
 (() => {
   const {
+    districts, districtFor,
     restaurants, matching, countChoice, moodKept, tierOf, tiers, suggest,
     isChecked, checkedHit, searchPool, searchRank, similarMatches, searchHint,
   } = globalThis.ValleyList;
@@ -34,6 +35,8 @@
   const VIBES = { comfort: "Comfort food", share: "For sharing", sweet: "Sweet tooth", date: "Date night", brunch: "Brunch" };
   const FALLBACK_MOODS = ["comfort", "share", "sweet"]; // offered when similar dishes come back empty
   const SORT_LABEL = { browse: "Most details first", query: "Menu matches first", exact: "Exact names first" };
+  const AREAS = new Map([["", "All areas"], ...districts.map(({ id, name, city }) =>
+    [id, name.endsWith(city) ? name : `${name}, ${city}`])]);
 
   const $ = (id) => document.getElementById(id);
   const ui = {
@@ -56,7 +59,7 @@
 
   let guide = null; // the loaded guide: records, the food tree and the price tiers
   // The reader's picks. food holds group and kind ids, price holds tier indexes.
-  const state = { q: "", food: new Set(), price: new Set(), menus: false, sort: "", mood: "" };
+  const state = { q: "", district: "", food: new Set(), price: new Set(), menus: false, sort: "", mood: "" };
   let view = "start"; // "start" shows the picks and no list, "list" shows the list
   let pool = []; // locations the picks choose from: the whole guide, or the current search's matches
   let shown = PAGE.phone;
@@ -184,6 +187,7 @@
       brand: str(r.brand),
       street: str(r.street),
       city: str(r.city),
+      district: districtFor(r),
       cuisine: str(r.cuisine),
       proof: readProof(r.proof, str(r.food)),
       price: price !== null && price >= 0 ? price : null,
@@ -264,13 +268,14 @@
     const tierCount = guide.tiers.length;
     const picks = {
       q: (p.get("q") || "").trim().slice(0, MAX_Q),
+      district: AREAS.has(p.get("district")) ? p.get("district") : "",
       food: new Set(ids("food").filter((id) => guide.labels.has(id))),
       price: new Set(ids("price").map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= tierCount).map((n) => n - 1)),
       menus: guide.menus && p.get("menus") === "1",
       sort: ["price", "name"].includes(p.get("sort")) ? p.get("sort") : "",
       mood: Object.hasOwn(VIBES, p.get("mood")) ? p.get("mood") : "",
     };
-    // The page writes a mood's address with nothing else in it. In any other address the picks win.
+    // A mood can share its address with a district. Other picks take precedence over it.
     picks.mood = moodKept(picks);
     return { view: location.search.length > 1 ? "list" : "start", picks };
   }
@@ -286,6 +291,7 @@
       s.menus && "menus=1",
       s.sort && "sort=" + s.sort,
     ].filter(Boolean);
+    if (s.district) parts.push("district=" + s.district);
     return "/?" + (parts.join("&") || "show=all");
   }
 
@@ -330,7 +336,7 @@
     }
   }
 
-  const picked = () => Boolean(state.food.size || state.price.size || state.menus);
+  const picked = () => Boolean(state.district || state.food.size || state.price.size || state.menus);
 
   // ---- search --------------------------------------------------------------
 
@@ -397,6 +403,7 @@
       except !== "food" && state.food.size && `for ${foodText()}`,
       except !== "price" && state.price.size && `at ${priceText()}`,
       except !== "menus" && state.menus && "with a checked menu",
+      except !== "district" && state.district && `in ${AREAS.get(state.district)}`,
     ].filter(Boolean).join(" ");
   }
 
@@ -604,11 +611,43 @@
 
   const moodButtons = (ids) => ids.map((id) => el("button", { type: "button", class: "mood", "data-act": "mood", "data-vibe": id, "aria-pressed": "false" }, VIBES[id]));
 
+  function districtControl() {
+    const select = el("select", { "aria-label": "Food district" },
+      [...AREAS].map(([id, name]) => el("option", { value: id }, name)));
+    select.addEventListener("change", () => {
+      state.district = select.value;
+      ui.list.replaceChildren(); // Do not leave another area's rows visible during a pending search.
+      changed();
+    });
+    return el("label", { class: "block district" },
+      el("span", { class: "block-head" },
+        el("span", { class: "label" }, "Food district"), el("span", { class: "block-note" }, "restaurants")),
+      el("span", { class: "district-select" }, select, chevron()));
+  }
+
+  function syncDistricts() {
+    // Moods have their own short list. Count only the suggestions actually returned.
+    const choices = state.mood ? asked.get("mood:" + state.mood)?.picks?.map(({ it }) => it) : pool;
+    const counts = new Map();
+    if (choices) for (const id of AREAS.keys()) counts.set(id, countChoice(choices, state, "district", id));
+    for (const select of document.querySelectorAll(".district select")) {
+      for (const option of select.options) {
+        const id = option.value, n = counts.get(id);
+        option.textContent = AREAS.get(id) + (choices ? ` (${int(n)})` : "");
+        // Even with no direct search results, a district might have a Similar dish.
+        option.disabled = Boolean(!state.q && id && id !== state.district && n === 0);
+      }
+      select.value = state.district;
+      select.classList.toggle("is-set", Boolean(state.district));
+    }
+  }
+
   // The narrowing controls, built once for the desktop sidebar and once for the phone sheet.
   function narrowControls(withClear) {
     const menuHint = withClear ? "side-menu-hint" : "narrow-menu-hint";
     return [
       el("p", { class: "narrow-lede" }, "Each number is how many restaurants you get with your other picks."),
+      districtControl(),
       el("div", { class: "block" },
         el("h3", { class: "label" }, "Food"),
         el("button", { type: "button", class: "food-line", "data-act": "food-open", "aria-haspopup": "dialog" },
@@ -637,6 +676,7 @@
 
   // Everything that shows a pick or a count, on the start page, in the sidebar and in both sheets.
   function syncControls() {
+    syncDistricts();
     for (const node of document.querySelectorAll(".food-line-text")) {
       node.textContent = foodText();
       node.closest("button").classList.toggle("is-set", state.food.size > 0);
@@ -789,14 +829,14 @@
   // the server from dish names. A phrase is sent only when the reader asks for similar dishes, in
   // the request body and never in an address.
 
-  // Known places only, checked items only, one per restaurant.
+  // Retain distinct branches in the cache. Group by brand only after applying the picks.
   function readPicks(list, seen) {
     const out = [];
     for (const p of Array.isArray(list) ? list : []) {
       const it = p && typeof p.id === "string" ? guide.byId.get(p.id) : null;
       const m = it && p.item && p.item.kind === "menu" ? readItem(p.item) : null;
-      if (!m || seen.has(it.key) || out.length >= PICKS) continue;
-      seen.add(it.key);
+      if (!m || seen.has(it.id) || out.length >= PICKS) continue;
+      seen.add(it.id);
       out.push({ it, m });
     }
     return out;
@@ -856,7 +896,7 @@
     const have = `${plural(n, more + "restaurant")} ${n === 1 ? "has" : "have"}`;
     if (!answer) {
       return ["Look for dishes that mean the same thing.",
-        "Compares your phrase with checked menus and keeps your food and meal price picks.", true, false];
+        "Compares your phrase with checked menus and keeps your district, food and meal price picks.", true, false];
     }
     if (answer.failed) return ["Similar dishes could not load.", "Check your connection and try again.", true, false];
     if (answer.status === "limited") {
@@ -890,7 +930,7 @@
     const candidates = answer?.picks?.filter((p) => !inList.has(p.it.key)) || [];
     const picks = similarMatches(candidates, state);
     const [title, text, canAsk, moods] = candidates.length && !picks.length
-      ? ["No similar dishes fit your picks.", "Try changing the food or meal price. Individual dish prices can differ.", false, false]
+      ? ["No similar dishes fit your picks.", "Try changing the district, food or meal price. Individual dish prices can differ.", false, false]
       : similarCopy(answer, picks.length, groups.length ? "more " : "");
     ui.similarTitle.textContent = title;
     ui.similarText.textContent = text;
@@ -938,6 +978,7 @@
   function renderWiden() {
     const now = total();
     const drops = [
+      state.district && ["district", { ...state, district: "" }, ["All areas"]],
       state.food.size && ["food", { ...state, food: new Set() }, ["Any food", state.price.size && `at ${priceText()}`, state.menus && "with a checked menu"]],
       state.price.size && ["price", { ...state, price: new Set() }, [foodText(), "at any price", state.menus && "with a checked menu"]],
       state.menus && ["menus", { ...state, menus: false }, [foodText(), state.price.size && `at ${priceText()}`, "with or without a checked menu"]],
@@ -958,7 +999,7 @@
   function renderMood(wide) {
     const key = "mood:" + state.mood;
     const answer = asked.get(key);
-    ui.count.textContent = VIBES[state.mood];
+    ui.count.textContent = VIBES[state.mood] + (state.district ? " in " + AREAS.get(state.district) : "");
     ui.sub.hidden = false;
     if (!answer) {
       ask(key, { vibe: state.mood });
@@ -967,7 +1008,7 @@
       return;
     }
     busy(false);
-    const picks = answer.picks || [];
+    const picks = similarMatches(answer.picks || [], state);
     ui.listHead.hidden = !picks.length;
     ui.list.replaceChildren(...picks.map((p) => dishEntry(p, "On the menu", false, wide)));
     if (answer.failed) {
@@ -975,8 +1016,8 @@
       return showNotice("This mood could not load.", "retry", "Try again");
     }
     ui.sub.textContent = picks.length
-      ? `${dishes(picks.length)} from checked menus across the whole guide, one from each restaurant.`
-      : "No checked dishes fit this mood right now.";
+      ? `${dishes(picks.length)} from checked menus, one from each restaurant.`
+      : state.district ? "No suggestions in this district. Try All areas or another mood." : "No checked dishes fit this mood right now.";
   }
 
   // These are explicit next steps. Typing alone never asks Explore for a mood
@@ -995,7 +1036,7 @@
     };
     if (hint.mood) {
       ui.count.textContent = "Try a mood";
-      return offer("A mood shows dishes from checked menus across the guide and clears your other picks.",
+      return offer("A mood shows dishes from checked menus and keeps only your district pick.",
         moodButtons([hint.mood])[0]);
     }
     const action = el("button", { type: "button", class: "secondary", "data-act": "hint" });
@@ -1061,7 +1102,7 @@
     const named = q && groups.some((g) => g.some((b) => found.exact.has(b.id)));
     ui.sort.options[0].textContent = named ? SORT_LABEL.exact : onMenu ? SORT_LABEL.query : SORT_LABEL.browse;
     if (!n) ui.count.textContent = q && !pool.length ? "No dish, place or street uses those words." : "No restaurant fits all of your picks.";
-    else if (!q) ui.count.textContent = plural(n, "restaurant");
+    else if (!q) ui.count.textContent = plural(n, "restaurant") + (state.district ? " in " + AREAS.get(state.district) : "");
     else ui.count.textContent = `${plural(n, "restaurant")} ${n === 1 ? "matches" : "match"} “${q}”.`;
     if (onMenu) {
       const first = !state.sort && !named && onMenu < n;
@@ -1071,7 +1112,7 @@
 
     ui.position.textContent = n > visible.length ? `1 to ${int(visible.length)} of ${int(n)}` : "";
     ui.paging.hidden = !n;
-    ui.shown.textContent = visible.length < n ? `${int(visible.length)} of ${int(n)} shown` : n === 1 ? "The 1 shown" : `All ${int(n)} shown`;
+    ui.shown.textContent = visible.length < n ? `${int(visible.length)} of ${int(n)} shown` : n === 1 ? "1 result shown" : `All ${int(n)} shown`;
     ui.more.hidden = ui.narrowOpen.hidden = visible.length >= n;
     ui.more.textContent = `Show ${Math.min(page(), n - visible.length)} more`;
     if (visible.length >= n) renderWiden();
@@ -1135,8 +1176,8 @@
   // ---- actions ---------------------------------------------------------------
   // Every button names its action in data-act. One listener runs them.
 
-  function clearPicks() {
-    Object.assign(state, { q: "", food: new Set(), price: new Set(), menus: false, mood: "" });
+  function clearPicks(district = "") {
+    Object.assign(state, { q: "", district, food: new Set(), price: new Set(), menus: false, mood: "" });
     ui.q.value = "";
   }
 
@@ -1226,14 +1267,15 @@
       ui.count.focus();
     },
     widen(b) {
-      if (b.dataset.drop === "menus") state.menus = false;
+      if (b.dataset.drop === "district") state.district = "";
+      else if (b.dataset.drop === "menus") state.menus = false;
       else state[b.dataset.drop] = new Set();
       changed();
     },
-    // A mood stands apart from the other picks, so choosing one clears them. The pressed mood turns off.
+    // A mood keeps the district and clears the other picks. The pressed mood turns off.
     mood(b) {
       const vibe = b.dataset.vibe === state.mood ? "" : b.dataset.vibe;
-      clearPicks();
+      clearPicks(state.district);
       state.mood = Object.hasOwn(VIBES, vibe) ? vibe : "";
       changed(true);
     },
@@ -1406,6 +1448,7 @@
   // Controls whose rows come from the guide: price tiles, moods, and the narrowing controls for the
   // sidebar and the phone sheet.
   function build() {
+    ui.start.prepend(districtControl(), el("p", { class: "hint" }, "Pick a featured district or keep All areas for the full guide."));
     ui.side.replaceChildren(...narrowControls(true).filter(Boolean));
     ui.narrowBody.replaceChildren(...narrowControls(false).filter(Boolean));
     for (const box of document.querySelectorAll(".tiers")) box.replaceChildren(...tierTiles());
