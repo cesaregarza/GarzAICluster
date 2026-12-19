@@ -4,9 +4,9 @@
 // The list rules and every count come from /list.js, which loads first.
 (() => {
   const {
-    districts, districtFor,
+    districts, districtFor, pointFor, positionError, milesBetween, byDistance,
     restaurants, matching, countChoice, moodKept, tierOf, tiers, suggest,
-    isChecked, checkedHit, searchPool, searchRank, similarMatches, searchHint,
+    isChecked, checkedHit, searchPool, searchRank, similarMatches, searchHint, withoutLocationHint,
   } = globalThis.ValleyList;
   const PAGE = { phone: 10, wide: 20 }; // rows added per step of the list
   const MAX_Q = 120;
@@ -41,6 +41,7 @@
   const $ = (id) => document.getElementById(id);
   const ui = {
     intro: $("intro"), summary: $("summary"), form: $("search"), q: $("q"), qClear: $("q-clear"), suggest: $("suggest"),
+    locate: $("around-here"), radius: $("radius"), nearbyClear: $("nearby-clear"), nearbyStatus: $("nearby-status"),
     start: $("start"), startShow: $("start-show"), browse: $("browse"), side: $("side"),
     chips: $("chips"), chipPrice: $("chip-price-text"), chipMenus: $("chip-menus"), moodBar: $("mood-bar"),
     section: $("results-section"), count: $("list-title"), sub: $("list-sub"), tools: $("list-tools"),
@@ -59,7 +60,8 @@
 
   let guide = null; // the loaded guide: records, the food tree and the price tiers
   // The reader's picks. food holds group and kind ids, price holds tier indexes.
-  const state = { q: "", district: "", food: new Set(), price: new Set(), menus: false, sort: "", mood: "" };
+  const state = { q: "", district: "", food: new Set(), price: new Set(), menus: false, sort: "", mood: "", nearby: null };
+  let locating = null; // only the current one-time location request may update the list
   let view = "start"; // "start" shows the picks and no list, "list" shows the list
   let pool = []; // locations the picks choose from: the whole guide, or the current search's matches
   let shown = PAGE.phone;
@@ -188,6 +190,7 @@
       street: str(r.street),
       city: str(r.city),
       district: districtFor(r),
+      point: pointFor(r),
       cuisine: str(r.cuisine),
       proof: readProof(r.proof, str(r.food)),
       price: price !== null && price >= 0 ? price : null,
@@ -305,9 +308,10 @@
   }
 
   function saveView(focus) {
-    const saved = { shown, open: [...openKeys], scroll: window.scrollY, focus: focus || null };
-    // Back from a related dish needs the original suggestions. Never repeat
-    // an opt-in request. Save only the menu items needed to rebuild this list.
+    // Even scroll, focus and open branches can reflect a nearby result. Keep them out of history.
+    const saved = state.nearby ? {} : { shown, open: [...openKeys], scroll: window.scrollY, focus: focus || null };
+    // Back from a related dish needs the original guide-wide answer, never the locally filtered
+    // subset. Save only public item data. Never repeat an opt-in request.
     const answer = focus?.similar && asked.get(similarKey());
     if (answer?.picks) {
       saved.related = {
@@ -315,7 +319,7 @@
         items: answer.picks.map(({ it, m }) => ({ id: it.id, item: { ...m, kind: "menu" } })),
       };
     }
-    history.replaceState(saved, "", location.href);
+    if (!state.nearby || saved.related) history.replaceState(saved, "", location.href);
   }
 
   function restoreView() {
@@ -336,7 +340,73 @@
     }
   }
 
-  const picked = () => Boolean(state.district || state.food.size || state.price.size || state.menus);
+  const picked = () => Boolean(state.nearby || state.district || state.food.size || state.price.size || state.menus);
+
+  // ---- one-time location ---------------------------------------------------
+
+  const locationHint = ui.nearbyStatus.textContent;
+
+  function syncNearby(message) {
+    const { nearby } = state;
+    const nearest = ui.sort.querySelector('[value="nearest"]');
+    nearest.disabled = nearest.hidden = !nearby;
+    ui.radius.hidden = !nearby;
+    ui.radius.value = String(nearby?.radius ?? 5);
+    ui.locate.setAttribute("aria-disabled", String(Boolean(locating)));
+    $("nearby-label").textContent = nearby ? "Update" : "Around here";
+    ui.nearbyClear.textContent = locating ? "Cancel" : "Turn off";
+    if (!nearby && !locating && document.activeElement === ui.nearbyClear) ui.locate.focus();
+    ui.nearbyClear.hidden = !nearby && !locating;
+    ui.nearbyStatus.textContent = nearby
+      ? `Approx. straight-line miles · ${nearby.miles.size} of ${guide.records.length} locations covered.`
+      : message || locationHint;
+  }
+
+  function forgetNearby() {
+    clearTimeout(locating?.timer);
+    locating = null;
+    state.nearby = null;
+    // A pending text search can otherwise leave old distances visible until the reply arrives.
+    ui.list.replaceChildren();
+    ui.similarList.replaceChildren();
+    syncNearby();
+  }
+
+  function requestLocation() {
+    const radius = state.nearby?.radius ?? 5;
+    if (state.nearby) {
+      forgetNearby();
+      changed();
+    }
+    const job = {};
+    locating = job;
+    syncNearby("Checking your location once…");
+    const finish = (position, error) => {
+      // getCurrentPosition has no abort. Discard cancelled, superseded and late responses.
+      if (locating !== job) return;
+      locating = null;
+      clearTimeout(job.timer);
+      const reason = error || positionError(position, Date.now());
+      if (reason) return syncNearby(reason + " Try again or pick a district.");
+      const miles = new Map();
+      for (const it of guide.records) {
+        if (it.point) miles.set(it.id, milesBetween(position.coords, it.point));
+      }
+      state.nearby = { miles, radius, nearest: true };
+      ui.list.replaceChildren();
+      syncNearby();
+      changed(true);
+    };
+    const fail = (error) => finish(null, error?.code === 1 ? "Location access was denied."
+      : error?.code === 3 ? "The location check timed out." : "Location is unavailable.");
+    // Browser timeouts may exclude time waiting for permission.
+    job.timer = setTimeout(() => fail({ code: 3 }), 15000);
+    try {
+      navigator.geolocation.getCurrentPosition(finish, fail, { maximumAge: 0, timeout: 10000 });
+    } catch {
+      fail();
+    }
+  }
 
   // ---- search --------------------------------------------------------------
 
@@ -404,6 +474,7 @@
       except !== "price" && state.price.size && `at ${priceText()}`,
       except !== "menus" && state.menus && "with a checked menu",
       except !== "district" && state.district && `in ${AREAS.get(state.district)}`,
+      state.nearby && `within ${plural(state.nearby.radius, "mile")}`,
     ].filter(Boolean).join(" ");
   }
 
@@ -414,9 +485,18 @@
 
   // Under default ordering, exact names lead, then matching checked items.
   // Keep the guide's order within each group and when browsing.
-  function locate(found) {
-    const order = SORTS[state.sort] || ((a, b) => searchRank(found, a.id) - searchRank(found, b.id));
-    return matching(pool, state).map((p) => p.it).sort(order);
+  function matchingGroups(found) {
+    const rank = (a, b) => searchRank(found, a.id) - searchRank(found, b.id);
+    const order = SORTS[state.sort] || rank;
+    const list = matching(pool, state).map((p) => p.it);
+    if (!state.nearby) return group(list.sort(order));
+    const closest = (a, b) => byDistance(state.nearby, a, b) || rank(a, b);
+    // The explicit search order and its match counts consider every eligible branch.
+    // Keep the best match's rank while displaying the closest address first within the chain.
+    if (!state.nearby.nearest && !state.sort) return group(list.sort(rank)).map((members) => members.sort(closest));
+    // Price and name sorts compare the displayed branches.
+    const groups = group(list.sort(closest));
+    return state.nearby.nearest ? groups : groups.sort(([a], [b]) => order(a, b) || a.index - b.index);
   }
 
   // Sorted locations into groups by key in first-appearance order, so a group sits where its best branch does.
@@ -451,6 +531,13 @@
   const muted = (text) => el("span", { class: "muted" }, text);
   const cut = (text) => el("span", { class: "cut" }, text);
 
+  function distance(it) {
+    const miles = state.nearby?.miles.get(it.id);
+    if (miles === undefined) return null;
+    const label = miles < 0.1 ? "<0.1 mi" : `${miles.toFixed(1)} mi`;
+    return el("span", { class: "distance" }, label, it.point.status === "approximate" && " · estimated site");
+  }
+
   function listedCard(listed) {
     if (listed === "not listed" || !listed) return muted("not listed");
     if (listed === "unclear") return cut("Unclear, see page");
@@ -470,6 +557,7 @@
       el("div", { class: "card-main" }, el("span", { class: "card-name" }, name), signs(it)),
       el("div", { class: "card-sub" }, el("span", { class: "cuisine" }, it.cuisine), about(it)),
       el("div", { class: "facts" },
+        state.nearby && [el("span", { class: "fact-label" }, "Away"), distance(it)],
         el("span", { class: "fact-label" }, "Hours"), listedCard(it.listed),
         el("span", { class: "fact-label" }, "Street"), cut(it.street)));
   }
@@ -481,6 +569,7 @@
         el("div", { class: "cuisine" }, it.cuisine)),
       el("div", { class: "col-where" },
         el("span", { class: "where-city" }, it.city),
+        distance(it),
         el("span", { class: "where-street" }, it.street),
         note(it, "where-note")),
       el("div", { class: "col-listed" }, listedCell(it.listed)),
@@ -567,6 +656,7 @@
         return el("li", null,
           el("a", { class: "branch-link", href: placeUrl(b.id), "data-id": b.id }, [b.street, b.city].filter(Boolean).join(", ") || b.name),
           el("span", { class: "branch-facts" },
+            distance(b),
             [b.price !== null ? "about " + dollars(b.price) : "no price", hit && !state.menus && plural(hit.count, "matching item"), b === rep && "Shown above"]
               .filter(Boolean).map((t) => el("span", null, t))));
       })));
@@ -575,7 +665,7 @@
   // An exact name takes precedence over a different branch's dish evidence.
   function entry(members, found, wide) {
     const hitOf = (b) => (found && found.matches.get(b.id)) || null;
-    const first = state.sort === "price" ? members[0] : members.find((b) => found?.exact.has(b.id));
+    const first = state.nearby || state.sort === "price" ? members[0] : members.find((b) => found?.exact.has(b.id));
     const rep = first || members.find(hitOf) || members.find((b) => proofsFor(b).length > 0) || members[0];
     const all = guide.byKey.get(rep.key).length;
     const name = members.length > 1 ? rep.brand : rep.name;
@@ -896,7 +986,7 @@
     const have = `${plural(n, more + "restaurant")} ${n === 1 ? "has" : "have"}`;
     if (!answer) {
       return ["Look for dishes that mean the same thing.",
-        "Compares your phrase with checked menus and keeps your district, food and meal price picks.", true, false];
+        "Compares your phrase with checked menus and keeps your filters.", true, false];
     }
     if (answer.failed) return ["Similar dishes could not load.", "Check your connection and try again.", true, false];
     if (answer.status === "limited") {
@@ -929,8 +1019,12 @@
     const inList = new Set(groups.filter((g) => g.some((b) => checkedHit(found, b.id))).map((g) => g[0].key));
     const candidates = answer?.picks?.filter((p) => !inList.has(p.it.key)) || [];
     const picks = similarMatches(candidates, state);
-    const [title, text, canAsk, moods] = candidates.length && !picks.length
-      ? ["No similar dishes fit your picks.", "Try changing the district, food or meal price. Individual dish prices can differ.", false, false]
+    const outside = state.nearby && !picks.length && similarMatches(candidates, { ...state, nearby: null }).length;
+    const [title, text, canAsk, moods] = outside
+      ? [`None of these suggestions fit within ${plural(state.nearby.radius, "mile")}.`,
+        "Try a larger radius or turn off Around here.", false, false]
+      : candidates.length && !picks.length
+      ? ["No similar dishes fit your picks.", "Try widening the list. Individual dish prices can differ.", false, false]
       : similarCopy(answer, picks.length, groups.length ? "more " : "");
     ui.similarTitle.textContent = title;
     ui.similarText.textContent = text;
@@ -978,6 +1072,7 @@
   function renderWiden() {
     const now = total();
     const drops = [
+      state.nearby && ["nearby", { ...state, nearby: null }, ["Turn off Around here"]],
       state.district && ["district", { ...state, district: "" }, ["All areas"]],
       state.food.size && ["food", { ...state, food: new Set() }, ["Any food", state.price.size && `at ${priceText()}`, state.menus && "with a checked menu"]],
       state.price.size && ["price", { ...state, price: new Set() }, [foodText(), "at any price", state.menus && "with a checked menu"]],
@@ -1017,6 +1112,7 @@
     }
     ui.sub.textContent = picks.length
       ? `${dishes(picks.length)} from checked menus, one from each restaurant.`
+      : state.nearby ? "No suggestions nearby. Increase the radius or turn off Around here."
       : state.district ? "No suggestions in this district. Try All areas or another mood." : "No checked dishes fit this mood right now.";
   }
 
@@ -1036,7 +1132,7 @@
     };
     if (hint.mood) {
       ui.count.textContent = "Try a mood";
-      return offer("A mood shows dishes from checked menus and keeps only your district pick.",
+      return offer("A mood shows dishes from checked menus and keeps your area filters.",
         moodButtons([hint.mood])[0]);
     }
     const action = el("button", { type: "button", class: "secondary", "data-act": "hint" });
@@ -1061,7 +1157,7 @@
       action.textContent = `Show ${what} in this city`;
       const cities = [...new Set(guide.records.map((it) => it.city).filter(Boolean))].sort(byText);
       const choice = choose("Choose a city", cities.map((city) => el("option", { value: city }, city)));
-      return offer("The guide doesn’t know your location." + (hint.hours ? " " + hours : ""), action, choice);
+      return offer("Use Around here for distance, or choose a city." + (hint.hours ? " " + hours : ""), action, choice);
     }
     ui.count.textContent = "See listed hours";
     action.textContent = `Show ${what}`;
@@ -1092,7 +1188,7 @@
     busy(false);
     pool = poolFor(found);
     syncControls();
-    const groups = group(locate(found));
+    const groups = matchingGroups(found);
     const visible = groups.slice(0, shown);
     const n = groups.length;
     ui.tools.hidden = ui.listHead.hidden = !n;
@@ -1104,8 +1200,12 @@
     if (!n) ui.count.textContent = q && !pool.length ? "No dish, place or street uses those words." : "No restaurant fits all of your picks.";
     else if (!q) ui.count.textContent = plural(n, "restaurant") + (state.district ? " in " + AREAS.get(state.district) : "");
     else ui.count.textContent = `${plural(n, "restaurant")} ${n === 1 ? "matches" : "match"} “${q}”.`;
+    if (!n && state.nearby && pool.length) {
+      ui.sub.textContent = "Try a wider radius or turn off Around here to include locations without distances.";
+      ui.sub.hidden = false;
+    }
     if (onMenu) {
-      const first = !state.sort && !named && onMenu < n;
+      const first = !state.nearby && !state.sort && !named && onMenu < n;
       ui.sub.textContent = `${int(onMenu)} ${onMenu === 1 ? "has" : "have"} a matching checked item${first ? ", listed first" : ""}.`;
       ui.sub.hidden = false;
     }
@@ -1136,7 +1236,7 @@
     ui.chips.hidden = ui.tools.hidden = mood;
     ui.listHead.hidden = false;
     ui.moodBar.hidden = !mood;
-    ui.sort.value = state.sort;
+    ui.sort.value = state.nearby?.nearest ? "nearest" : state.sort;
     resetList();
     if (mood) {
       pool = poolFor(null);
@@ -1154,6 +1254,7 @@
     if (timer) state.q = ui.q.value.trim().slice(0, MAX_Q);
     clearTimeout(timer);
     timer = 0;
+    if (state.nearby) state.q = withoutLocationHint(state.q);
     state.mood = moodKept(state);
   }
 
@@ -1161,6 +1262,8 @@
   // the start page also opens the list.
   function changed(enter) {
     settlePicks();
+    // Never edit the input on a typing pause. "Near Me" can still become "near Mercedes".
+    if (state.nearby && (enter || document.activeElement !== ui.q)) ui.q.value = state.q;
     const entering = Boolean(enter) && view === "start";
     if (entering) view = "list";
     shown = page();
@@ -1182,6 +1285,13 @@
   }
 
   const ACTIONS = {
+    locate: requestLocation,
+    "nearby-clear"() {
+      const active = Boolean(state.nearby);
+      forgetNearby();
+      if (active) changed();
+      else render();
+    },
     tier(b) {
       toggle(state.price, Number(b.dataset.tier));
       changed();
@@ -1192,6 +1302,7 @@
     },
     "food-open": openFood,
     "narrow-open"() {
+      if (locating) ACTIONS["nearby-clear"]();
       const picks = { ...state, price: new Set(state.price), food: new Set(state.food) };
       beforeNarrow = { picks, shown, openKeys, scroll: window.scrollY };
       ui.narrow.showModal();
@@ -1244,6 +1355,10 @@
       }
     },
     clear() {
+      if (state.nearby || locating) {
+        closeSheets();
+        forgetNearby();
+      }
       clearPicks();
       changed();
     },
@@ -1267,6 +1382,7 @@
       ui.count.focus();
     },
     widen(b) {
+      if (b.dataset.drop === "nearby") return ACTIONS["nearby-clear"]();
       if (b.dataset.drop === "district") state.district = "";
       else if (b.dataset.drop === "menus") state.menus = false;
       else state[b.dataset.drop] = new Set();
@@ -1321,6 +1437,9 @@
       showSuggest();
     });
     ui.q.addEventListener("focus", showSuggest);
+    ui.q.addEventListener("blur", () => {
+      if (state.nearby && !timer) ui.q.value = state.q;
+    });
     ui.q.addEventListener("keydown", (e) => {
       if (e.key === "Escape") hideSuggest();
     });
@@ -1336,7 +1455,14 @@
       changed(true);
     });
     ui.sort.addEventListener("change", () => {
-      state.sort = ui.sort.value;
+      if (state.nearby) state.nearby.nearest = ui.sort.value === "nearest";
+      if (ui.sort.value !== "nearest") state.sort = ui.sort.value;
+      changed();
+    });
+    ui.radius.addEventListener("change", () => {
+      if (!state.nearby) return;
+      state.nearby.radius = Number(ui.radius.value);
+      ui.list.replaceChildren();
       changed();
     });
     ui.foodQ.addEventListener("input", () => {
@@ -1366,12 +1492,17 @@
       });
     }
     window.addEventListener("pagehide", () => {
+      if (state.nearby || locating) {
+        closeSheets();
+        forgetNearby();
+        return;
+      }
       if (guide && view === "list" && !restore) saveView(history.state?.focus);
     });
     window.addEventListener("pageshow", (event) => {
       if (event.persisted && view === "list") {
         restore = history.state;
-        restoreView();
+        render();
       }
     });
     // toggle does not bubble, so listen in the capture phase.
@@ -1390,6 +1521,7 @@
     window.addEventListener("popstate", () => {
       const next = parseUrl();
       if (urlFor(next.picks, next.view) === urlFor(state, view)) return;
+      if (state.nearby || locating) forgetNearby();
       clearTimeout(timer);
       timer = 0;
       // The start page keeps its picks out of the address, so going back to it keeps the picks in hand.
@@ -1448,6 +1580,8 @@
   // Controls whose rows come from the guide: price tiles, moods, and the narrowing controls for the
   // sidebar and the phone sheet.
   function build() {
+    $("nearby").hidden = false;
+    syncNearby();
     ui.start.prepend(districtControl(), el("p", { class: "hint" }, "Pick a featured district or keep All areas for the full guide."));
     ui.side.replaceChildren(...narrowControls(true).filter(Boolean));
     ui.narrowBody.replaceChildren(...narrowControls(false).filter(Boolean));
