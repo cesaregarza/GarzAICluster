@@ -27,4 +27,6 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - ApplyOutOfSyncOnly=true
+      # Old objects go only after the new pod is healthy.
+      - PruneLast=true
   revisionHistoryLimit: 10

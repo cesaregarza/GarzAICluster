@@ -79,6 +79,10 @@ class McAllenChartTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("jev.enabled", result.stderr)
 
+    def test_old_objects_are_pruned_after_the_new_pod_is_healthy(self):
+        application = YAML(typ="safe").load(ROOT / "argocd/applications/mcallen.yaml")
+        self.assertIn("PruneLast=true", application["spec"]["syncPolicy"]["syncOptions"])
+
     def test_app_configmap_ships_every_mandatory_runtime_file(self):
         promote = runpy.run_path(str(CHART / "promote.py"))
         mandatory = {
