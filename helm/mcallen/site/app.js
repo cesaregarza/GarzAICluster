@@ -42,7 +42,7 @@
   const ui = {
     intro: $("intro"), summary: $("summary"), form: $("search"), q: $("q"), qClear: $("q-clear"), suggest: $("suggest"),
     locate: $("around-here"), radius: $("radius"), nearbyClear: $("nearby-clear"), nearbyStatus: $("nearby-status"),
-    locationPrompt: $("location-prompt"),
+    nearbyCount: $("nearby-count"), locationPrompt: $("location-prompt"),
     start: $("start"), startShow: $("start-show"), browse: $("browse"), side: $("side"),
     chips: $("chips"), chipPrice: $("chip-price-text"), chipMenus: $("chip-menus"), moodBar: $("mood-bar"),
     section: $("results-section"), count: $("list-title"), sub: $("list-sub"), tools: $("list-tools"),
@@ -354,13 +354,27 @@
     ui.radius.hidden = !nearby;
     ui.radius.value = String(nearby?.radius ?? 5);
     ui.locate.setAttribute("aria-disabled", String(Boolean(locating)));
-    $("nearby-label").textContent = nearby ? "Update" : "Around here";
+    ui.locate.classList.toggle("chip-button", !nearby);
+    ui.locate.classList.toggle("text-button", Boolean(nearby));
+    $("nearby-label").textContent = nearby ? "Refresh location" : "Around here";
+    if (!nearby) ui.nearbyCount.replaceChildren();
     ui.nearbyClear.textContent = locating ? "Cancel" : "Turn off";
     if (!nearby && !locating && document.activeElement === ui.nearbyClear) ui.locate.focus();
     ui.nearbyClear.hidden = !nearby && !locating;
     ui.nearbyStatus.textContent = nearby
       ? `Approx. straight-line miles · ${nearby.miles.size} of ${guide.records.length} locations covered.`
       : message || locationHint;
+  }
+
+  // Use the settled list's brand count. Searches in progress, errors and hints have no count yet.
+  function showNearbyCount(n) {
+    if (!state.nearby) return;
+    if (timer || n === undefined) return ui.nearbyCount.replaceChildren();
+    const count = plural(n, "restaurant");
+    const range = ` within ${plural(state.nearby.radius, "mile")}`;
+    if (ui.nearbyCount.textContent !== count + range) {
+      ui.nearbyCount.replaceChildren(count, el("span", { class: "vh" }, range));
+    }
   }
 
   function forgetNearby() {
@@ -397,6 +411,10 @@
       ui.list.replaceChildren();
       syncNearby();
       changed(true);
+      // Don't take focus back from someone who moved on while the browser was checking.
+      if (document.activeElement === ui.locate || document.activeElement === ui.nearbyClear) {
+        ui.radius.focus({ preventScroll: true });
+      }
     };
     const fail = (error) => finish(null, error?.code === 1
       ? "Location access was denied. Set Location to Ask for this site (iPhone Safari → Page Menu → Website Settings)."
@@ -1116,6 +1134,7 @@
       ? `${dishes(picks.length)} from checked menus, one from each restaurant.`
       : state.nearby ? "No suggestions nearby. Increase the radius or turn off Around here."
       : state.district ? "No suggestions in this district. Try All areas or another mood." : "No checked dishes fit this mood right now.";
+    return picks.length;
   }
 
   // These are explicit next steps. Typing alone never asks Explore for a mood
@@ -1219,6 +1238,7 @@
     ui.more.textContent = `Show ${Math.min(page(), n - visible.length)} more`;
     if (visible.length >= n) renderWiden();
     if (q) renderSimilar(found, groups, wide);
+    return n;
   }
 
   function render() {
@@ -1243,10 +1263,9 @@
     if (mood) {
       pool = poolFor(null);
       syncControls();
-      renderMood(wide);
-    } else {
-      renderList(wide);
     }
+    const matches = mood ? renderMood(wide) : renderList(wide);
+    showNearbyCount(matches);
     restoreView();
   }
 
@@ -1260,6 +1279,12 @@
     state.mood = moodKept(state);
   }
 
+  function resetRows() {
+    shown = page();
+    openKeys = new Set();
+    restore = null;
+  }
+
   // A change of picks starts again from the first step of the list. With enter, a change made on
   // the start page also opens the list.
   function changed(enter) {
@@ -1268,9 +1293,7 @@
     if (state.nearby && (enter || document.activeElement !== ui.q)) ui.q.value = state.q;
     const entering = Boolean(enter) && view === "start";
     if (entering) view = "list";
-    shown = page();
-    openKeys = new Set();
-    restore = null;
+    resetRows();
     failed = "";
     if (!state.q) cancelSearch();
     writeUrl(entering);
@@ -1442,6 +1465,7 @@
     // Only the URL write, search and render wait. On the start page nothing is searched until asked.
     ui.q.addEventListener("input", () => {
       state.q = ui.q.value.trim().slice(0, MAX_Q);
+      showNearbyCount();
       clearTimeout(timer);
       timer = setTimeout(changed, DEBOUNCE);
       ui.qClear.hidden = !ui.q.value;
@@ -1474,7 +1498,9 @@
       if (!state.nearby) return;
       state.nearby.radius = Number(ui.radius.value);
       ui.list.replaceChildren();
-      changed();
+      // Radius is local. Don't rewrite the URL or retry a failed search.
+      resetRows();
+      if (!timer) render();
     });
     ui.foodQ.addEventListener("input", () => {
       foodView.typed = ui.foodQ.value.trim();
@@ -1545,9 +1571,7 @@
       else Object.assign(state, next.picks);
       view = next.view;
       ui.q.value = state.q;
-      shown = page();
-      openKeys = new Set();
-      restore = null;
+      resetRows();
       failed = "";
       if (!state.q) cancelSearch();
       closeSheets();
