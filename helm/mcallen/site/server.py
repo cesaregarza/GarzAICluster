@@ -182,6 +182,10 @@ POST_ONLY = ("/mcp", "/api/explore")
 MAX_GUIDE = 620_000  # bytes of guide a snapshot may hold, the same cap the menu importer keeps
 SNAPSHOT_KIND = "valley-table.guide-snapshot.v1"
 SNAPSHOT_HEADER = 256
+# The one earlier bundled guide whose snapshots are still taken after branches were added
+# behind its own: how many branches it had, and the sha256 of _exact() of all of it.
+ORIGINAL_BRANCHES = 546
+ORIGINAL_GUIDE = "6af94be67c5bd67e7fce3ed95293e7daeb707f55f896f19a3fe344110645c7b3"
 REFRESH_SECONDS = 5  # the least time between two looks at the snapshot file
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
@@ -930,6 +934,23 @@ def _hours_of(data: dict) -> list:
     return [r.get("hours") for r in data["restaurants"]]
 
 
+def completed(bundled: dict, data: object) -> object:
+    """A parsed snapshot of the pinned original guide with the bundle's added branches put behind it.
+
+    Only a snapshot of exactly the original length is completed, and only when the bundle
+    is the pinned original guide plus more branches at the end. Anything else is returned
+    as it came. Nothing is vouched for here: hours_changes() still checks the whole result.
+    """
+    rows = bundled["restaurants"]
+    now = data.get("restaurants") if isinstance(data, dict) else None
+    if not isinstance(now, list) or len(now) != ORIGINAL_BRANCHES or len(rows) <= ORIGINAL_BRANCHES:
+        return data
+    original = _exact({**bundled, "restaurants": rows[:ORIGINAL_BRANCHES]})
+    if hashlib.sha256(original.encode()).hexdigest() != ORIGINAL_GUIDE:
+        return data
+    return {**data, "restaurants": now + rows[ORIGINAL_BRANCHES:]}
+
+
 def snapshot_body(raw: bytes) -> bytes:
     """The guide bytes in a snapshot file, once its header line vouches for them. Raises ValueError."""
     head, sep, body = raw.partition(b"\n")
@@ -1198,6 +1219,10 @@ class App:
         without a real hours change. Each such file is reported
         once. A file counts as looked at only after its bytes were read, so a read that
         fails is tried again at the next look.
+
+        A snapshot of the pinned original guide is first completed with the branches the
+        bundle has added since, then held to the same rules. It says nothing about those
+        branches, so it never replaces a guide in use that has newer hours for them.
         """
         try:
             # Never waits on a pipe or device put where the file should be.
@@ -1224,8 +1249,19 @@ class App:
         bundled, asset, guide = self._bundled
         if body == asset.body:
             return asset, guide  # back on the bundled guide, as after a rollback to it
-        data = strict_json(body)
+        given = strict_json(body)
+        data = completed(bundled, given)
         changed = hours_changes(bundled, data)
+        if data is not given:
+            if self._data is not asset:
+                added = _hours_of(json.loads(self._data.body))[ORIGINAL_BRANCHES:]
+                if _exact(added) != _exact(_hours_of(bundled)[ORIGINAL_BRANCHES:]):
+                    raise ValueError("snapshot lacks branches whose hours changed")
+            if _exact(data) == _exact(bundled):
+                return asset, guide  # the original guide itself, as after a rollback to it
+            body = (json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+            if len(body) > MAX_GUIDE:
+                raise ValueError("completed guide is too large")
         # The guide date moves only together with a real hours change. Against the
         # bundled guide that means some branch's hours differ from it.
         if not changed and _exact(data.get("updated")) != _exact(bundled.get("updated")):
