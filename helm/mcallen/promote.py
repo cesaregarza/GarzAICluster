@@ -41,6 +41,8 @@ ALLOWED = (
     "site/semantic.py",
     "site/server.py",
     "site/style.css",
+    "site/vocabulary.json",
+    "site/vocabulary.py",
     "licenses/LICENSE-geist-mono.txt",
     "licenses/LICENSE-geist.txt",
 )

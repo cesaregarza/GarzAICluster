@@ -53,6 +53,7 @@ import discovery  # noqa: E402
 import foods  # noqa: E402
 import hours  # noqa: E402
 import place  # noqa: E402
+import vocabulary  # noqa: E402
 
 SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 LATEST_VERSION = SUPPORTED_VERSIONS[0]
@@ -73,71 +74,40 @@ MAX_QUERY = 200
 EXPLORE_BODY = 2048
 MAX_EXPLORE = 120
 EXPLORE_LIMIT = 12
-VIBES = ("comfort", "share", "sweet", "date", "brunch")
+VIBES = tuple(discovery.VIBES)
 EXPLORE_STATUS = ("ok", "local", "unavailable", "limited")
 # Control characters, lone surrogates and line or paragraph separators are refused.
 UNPRINTABLE = frozenset({"Cc", "Cs", "Zl", "Zp"})
 
 # Optional "menus" groups on a record. Anything outside these values reads as unknown.
-METHODS = ("fried", "grilled", "smoked", "baked", "roasted", "steamed", "boiled", "raw")
+METHODS = tuple(vocabulary.VOCABULARY.methods)
 CHANNELS = ("restaurant", "pickup", "delivery", "listing")
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # ---- dish search vocabulary ---------------------------------------------------
-# A query word or phrase from METHOD_WORDS asks for menu items whose source states
-# that cooking method. Food words in CONCEPTS match whole words with their synonyms.
-# Both must land on the main food of the same dish. Every entry is folded (lowercase, no accents).
-METHOD_WORDS = {
-    "fried": ("fried", "deep fried", "pan fried", "frito", "frita", "fritos", "fritas"),
-    "grilled": ("grilled", "a la parrilla", "a la brasa", "a las brasas", "al carbon"),
-    "smoked": ("smoked", "ahumado", "ahumada", "ahumados", "ahumadas"),
-    "baked": ("baked", "al horno", "horneado", "horneada", "horneados", "horneadas"),
-    "roasted": ("roasted", "rostizado", "rostizada", "rostizados", "rostizadas"),
-    "steamed": ("steamed", "al vapor"),
-    "boiled": ("boiled", "hervido", "hervida", "hervidos", "hervidas"),
-    "raw": ("raw", "crudo", "cruda", "crudos", "crudas"),
-}
+# The vocabulary file explains each of these. A method word or phrase asks for menu
+# items whose source states that method, and a food word from CONCEPTS names the
+# main food of the same dish.
+VOCAB = vocabulary.VOCABULARY
+METHOD_WORDS = VOCAB.methods
 METHOD_PHRASES = tuple(
     sorted(
         ((tuple(p.split()), m) for m, phrases in METHOD_WORDS.items() for p in phrases),
         key=lambda pm: -len(pm[0]),
     )
 )
-CONCEPTS = {
-    "wing": ("wing", "wings", "wingz", "alita", "alitas"),
-    "chicken": ("chicken", "chickens", "pollo", "pollos"),
-    "shrimp": ("shrimp", "shrimps", "camaron", "camarones"),
-    "beef": ("beef", "res"),
-    "burger": ("burger", "burgers", "hamburger", "hamburgers", "hamburguesa", "hamburguesas"),
-    "cheeseburger": ("cheeseburger", "cheeseburgers"),
-    "fish": ("fish", "pescado", "pescados"),
-    "taco": ("taco", "tacos"),
-    "pizza": ("pizza", "pizzas"),
-    "sandwich": ("sandwich", "sandwiches"),
-    "pork": ("pork", "cerdo", "puerco"),
-    "rice": ("rice", "arroz"),
-    "potato": ("potato", "potatoes", "papa", "papas"),
-    "fries": ("fries",),
-    # Whole words only, so "fried cheese" never finds a cheesecake.
-    "cheese": ("cheese", "cheeses", "queso", "quesos"),
-}
+CONCEPTS = VOCAB.concepts
 SYNONYMS = {w: c for c, words in CONCEPTS.items() for w in words}
 # Other dishes already named by the selector or Explore can coincide with a
 # partial restaurant name ("ramen" in "Ramen Bar"). Such a name may still be
 # found in ordinary search, but it cannot establish that the dish is on a menu.
 DISH_NAMES = {discovery.stem(term) for kind in foods.KINDS.values() for term in kind.search}
 DISH_NAMES.update(discovery.stem(term) for family in discovery.FOODS.values() for term in family)
-# A broad word also finds its narrower kinds ("burger" finds a cheeseburger), never the reverse.
-NARROWER = {"burger": ("cheeseburger",), "potato": ("fries",)}
-# A wings dish counts as chicken unless it says it is made from something else.
-IMPLIED_BY = {"chicken": ("wing",)}
-MEATLESS = frozenset("cauliflower coliflor vegan veggie vegetarian tofu seitan plant".split())
-# A food word right before one of these names a flavor ("wing sauce", "chicken broth").
-MODIFIERS = frozenset(
-    "sauce sauces salsa seasoning rub dip glaze dressing flavor flavored style broth caldo stock gravy".split()
-)
-# Foods that stay the food before such a word ("queso dip", "cheese sauce").
-NO_FLAVOR = frozenset({"cheese"})
+NARROWER = VOCAB.narrower
+IMPLIED_BY = VOCAB.implied_by
+MEATLESS = VOCAB.meatless
+MODIFIERS = VOCAB.modifiers
+NO_FLAVOR = VOCAB.no_flavor
 STOPWORDS = frozenset("a an the of with and or w in on for de del la las el los con y en al o".split())
 LOCATION_JOINERS = frozenset(("in", "on", "en"))
 # Shorten address words only in the street field or next to a street name in a query.

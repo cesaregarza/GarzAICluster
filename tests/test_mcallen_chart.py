@@ -1,6 +1,10 @@
-"""Render the web Deployment with each Valley Table search mode."""
+"""Check Valley Table search modes and the promoted runtime file contract."""
 
+import base64
+import runpy
+import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -8,13 +12,15 @@ from ruamel.yaml import YAML
 
 
 ROOT = Path(__file__).resolve().parents[1]
+CHART = ROOT / "helm/mcallen"
+VOCABULARY = ("vocabulary.json", "vocabulary.py")
 
 
-def render(*args):
+def render(*args, chart=CHART, template="deployment"):
     return subprocess.run(
         [
-            "helm", "template", "mcallen", "helm/mcallen", "--namespace", "garz-ai",
-            "--show-only", "templates/deployment.yaml", *args,
+            "helm", "template", "mcallen", str(chart), "--namespace", "garz-ai",
+            "--show-only", f"templates/{template}.yaml", *args,
         ],
         cwd=ROOT,
         capture_output=True,
@@ -72,3 +78,34 @@ class McAllenChartTests(unittest.TestCase):
         result = render("--set-string", "jev.enabled=false")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("jev.enabled", result.stderr)
+
+    def test_app_configmap_ships_every_mandatory_runtime_file(self):
+        promote = runpy.run_path(str(CHART / "promote.py"))
+        mandatory = {
+            path.removeprefix("site/")
+            for path in promote["ALLOWED"]
+            if path.startswith("site/")
+        }
+        self.assertLessEqual(set(VOCABULARY), mandatory)
+
+        result = render(template="configmap")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        configmaps = [doc for doc in YAML(typ="safe").load_all(result.stdout) if doc]
+        [app] = [doc for doc in configmaps if doc["metadata"]["name"].endswith("-app")]
+        # data.json is mandatory too, but ships in its own ConfigMap.
+        self.assertEqual(set(app["binaryData"]), mandatory - {"data.json"})
+        for name, encoded in app["binaryData"].items():
+            with self.subTest(name=name):
+                self.assertEqual(
+                    base64.b64decode(encoded), (CHART / "site" / name).read_bytes()
+                )
+
+    def test_render_fails_without_a_vocabulary_file(self):
+        for name in VOCABULARY:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                chart = Path(tmp) / "mcallen"
+                shutil.copytree(CHART, chart)
+                (chart / "site" / name).unlink()
+                result = render(chart=chart, template="configmap")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"site/{name} is missing or empty", result.stderr)

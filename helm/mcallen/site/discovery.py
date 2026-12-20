@@ -57,6 +57,7 @@ from typing import NamedTuple
 
 import place
 import semantic
+import vocabulary
 
 MAX_RESULTS = 12
 REPORT_EVERY = 20  # completed live ranking attempts per anonymous summary
@@ -67,100 +68,20 @@ MIN_OPEN = 0.45  # no food named, so the bar is higher
 MARGIN = 0.15  # drop items this far below the best one
 TIE_DIGITS = 3  # scores equal to this many digits count as equivalent
 
-# Each vibe: (menu title terms in priority order, phrases that name the vibe).
-# Terms and phrases are folded words. A trailing s or es is ignored when matching.
-VIBES = {
-    "comfort": (
-        ("pot pie", "mac cheese", "macaroni", "soup", "sopa", "caldo", "menudo", "pozole", "posole",
-         "chicken noodle", "stew", "guiso", "carne guisada", "chili", "ramen", "pho", "brisket", "bbq",
-         "barbecue", "ribs", "costilla", "meatloaf", "chicken fried steak", "grilled cheese",
-         "biscuits gravy", "enchilada", "tamal", "tamale", "fideo", "barbacoa"),
-        ("comfort", "comforting", "hearty", "homestyle", "home style", "homemade", "home cooking",
-         "rainy day", "cold day", "casero", "casera", "reconfortante", "calientito", "calientita",
-         "dia frio", "dia de lluvia"),
-    ),
-    "share": (
-        ("nachos", "platter", "sampler", "pizza", "parrillada", "botana", "charola", "family pack",
-         "family meal", "party pack", "tray", "bucket", "queso fundido", "charcuterie", "for two",
-         "for 2", "para dos", "para 2"),
-        ("share", "sharing", "shareable", "group", "crowd", "party", "family style", "compartir",
-         "grupo", "fiesta", "botanear"),
-    ),
-    "sweet": (
-        ("dessert", "postre", "cake", "pastel", "cheesecake", "flan", "tres leches", "churro", "brownie",
-         "cookie", "ice cream", "helado", "sundae", "apple pie", "pecan pie", "key lime pie", "cobbler",
-         "crepe", "pan dulce", "concha", "donut", "cinnamon roll", "milkshake", "shake", "raspa",
-         "mangonada", "paleta", "nieve", "tiramisu", "creme brulee", "pudding", "banana split"),
-        ("sweet tooth", "something sweet", "sweet", "dessert", "postre", "dulce", "antojo dulce"),
-    ),
-    "date": (
-        ("steak", "ribeye", "rib eye", "filet", "filete", "sirloin", "t bone", "short rib", "sushi",
-         "sashimi", "nigiri", "salmon", "sea bass", "lobster", "langosta", "scallop", "oyster", "ostion",
-         "pasta", "risotto", "carpaccio", "tartare", "lamb", "cordero", "fondue", "tapas", "charcuterie",
-         "tiramisu", "creme brulee", "cheesecake", "chocolate cake"),
-        ("date night", "date", "romantic", "romantico", "romantica", "cita", "anniversary",
-         "aniversario", "special occasion", "ocasion especial"),
-    ),
-    "brunch": (
-        ("brunch", "breakfast", "desayuno", "pancake", "hotcake", "waffle", "french toast",
-         "pan frances", "chilaquiles", "huevos", "eggs", "omelet", "omelette", "benedict", "migas",
-         "machacado", "avocado toast", "biscuits gravy", "crepe"),
-        ("brunch", "breakfast", "desayuno", "desayunar", "almuerzo"),
-    ),
-}
+VOCAB = vocabulary.VOCABULARY
+VIBES = VOCAB.moods
 VIBE_TERMS = {v: terms for v, (terms, _) in VIBES.items()}
-# A title with one of these words is not that vibe ("crab cake" is not dessert).
-VIBE_EXCLUDE = {
-    "sweet": ("chicken", "pollo", "beef", "pork", "shrimp", "crab", "fish", "salmon", "potato", "rice"),
-    "date": ("fries", "taco", "burrito", "quesadilla", "sandwich", "torta", "philly", "sub", "nachos"),
-}
-# Food families beyond the server's concepts, terms in priority order. A phrase
-# naming one only relates to titles from that family, so "sopa" never brings back a burger.
-FOODS = {
-    "soup": ("soup", "sopa", "caldo", "menudo", "pozole", "posole", "pho", "ramen", "chowder", "stew",
-             "guiso", "consome", "consomme", "bisque", "gumbo", "chili"),
-    "dessert": VIBE_TERMS["sweet"],
-    "breakfast": VIBE_TERMS["brunch"],
-    "pasta": ("pasta", "spaghetti", "lasagna", "fettuccine", "alfredo", "penne", "ravioli", "macaroni",
-              "mac cheese"),
-    "pizza": ("pizza", "calzone", "stromboli"),
-    "sushi": ("sushi", "sashimi", "nigiri", "maki"),
-    "steak": ("steak", "ribeye", "rib eye", "sirloin", "filet", "t bone", "arrachera", "carne asada",
-              "fajita"),
-    "salad": ("salad", "ensalada"),
-    "noodle": ("noodle", "fideo", "ramen", "pho", "udon", "lo mein", "chow mein", "pad thai"),
-    "sandwich": ("sandwich", "torta", "hoagie", "po boy", "panini"),
-    "bbq": ("bbq", "barbecue", "brisket", "ribs", "costilla", "pulled pork", "sausage"),
-    "seafood": ("seafood", "marisco", "ceviche", "oyster", "ostion", "crab", "cangrejo", "lobster",
-                "langosta", "octopus", "pulpo", "coctel", "calamari", "scallop", "salmon", "tuna", "atun"),
-    "antojito": ("burrito", "quesadilla", "enchilada", "tamal", "tamale", "gordita", "flauta", "tostada",
-                 "sope", "empanada", "pupusa", "elote", "nachos"),
-}
-FOOD_EXCLUDE = {"dessert": VIBE_EXCLUDE["sweet"]}
-# Weather words that point to a food family ("soup for a rainy day").
-CUES = {
-    "soup": ("rainy", "rain", "lluvia", "lluvioso", "chilly", "cold day", "cold night", "cold weather",
-             "dia frio", "noche fria"),
-}
-# Words for one food in either language, read as the English words on both
-# phrases and titles. Whole words only, so "parm" never matches "parmesan" by prefix here.
-ALIASES = {
-    "aros de cebolla": "onion rings", "aro de cebolla": "onion ring", "cebolla": "onion",
-    "platano": "banana", "platanos": "bananas", "durazno": "peach", "duraznos": "peaches",
-    "ajo": "garlic", "miel": "honey", "parm": "parmesan", "parmesano": "parmesan",
-    "fresa": "strawberry", "fresas": "strawberries",
-}
+VIBE_EXCLUDE = VOCAB.mood_exclude
+FOODS = VOCAB.foods
+FOOD_EXCLUDE = VOCAB.food_exclude
+CUES = VOCAB.cues
+ALIASES = VOCAB.aliases
 ALIAS_RUNS = sorted(((tuple(k.split()), v.split()) for k, v in ALIASES.items()), key=lambda kv: -len(kv[0]))
-# A phrase naming a chicken burger also relates to chicken sandwiches, in related
-# only. It is read again with "sandwich" for the burger, so methods and other foods still apply.
-CHICKEN_BURGER = ("chicken burger", "chicken hamburger", "hamburguesa de pollo", "hamburguesa pollo")
-SANDWICH = "sandwich"
-# A title naming a drink is suggested only when the phrase names one too.
-DRINKS = (
-    "drink", "bebida", "refresco", "soda", "tea", "coffee", "cafe", "latte", "espresso", "cappuccino",
-    "lemonade", "limonada", "agua", "horchata", "jamaica", "juice", "jugo", "smoothie", "licuado", "beer",
-    "cerveza", "michelada", "margarita", "wine", "vino", "cocktail", "mojito", "coke", "sprite", "water",
-)
+CHICKEN_BURGER = VOCAB.chicken_burger
+SANDWICH = VOCAB.sandwich
+DRINKS = VOCAB.drinks
+SKIP_FIRST = VOCAB.skip_first
+SKIP_ANY = VOCAB.skip_any
 # Restrictions and negations. The guide cannot promise what a dish lacks.
 RESTRICTIONS = frozenset(
     "no not without sin free avoid allergy allergic allergies alergia alergico alergica intolerant "
@@ -199,9 +120,6 @@ GENERIC = frozenset(
     "traditional dish dishes plato orden especial casa grande chico menu item items".split()
 )
 JOINERS = frozenset(("and", "y", "n"))
-# Titles that are add-ons, sides or kids' portions are never suggested.
-SKIP_FIRST = frozenset(("side", "sides", "add", "extra", "substitute", "upgrade"))
-SKIP_ANY = frozenset(("kid", "kids", "nino", "ninos"))
 
 
 def fold(value: object) -> str:

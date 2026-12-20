@@ -14,6 +14,7 @@ import unicodedata
 from datetime import date
 
 import hours
+import vocabulary
 
 # Upper bounds of the first three bands. The fourth is $25 and over, the fifth no price.
 BAND_LIMITS = (10, 15, 25)
@@ -21,25 +22,9 @@ NO_PRICE = len(BAND_LIMITS) + 1
 ACTIVITIES = ("recent", "indirect", "unknown")
 UNUSABLE = ("not listed", "unclear")
 
-# Broad browsing facets matched against the folded cuisine. A place can sit in several.
-FACETS = (
-    ("Mexican", r"mexic|tex.?mex|taco|taquer|tortill|torta|gordita|elote|antojito|barbacoa|birria|botanero|poblano|veracruz|monterrey|pan dulce"),
-    ("Seafood", r"seafood|cevich|fish|oyster"),
-    ("Barbecue", r"barbecue|bbq"),
-    ("American", r"\bamerican|burger|hot dog|diner|wings|steak|\bdeli\b|sandwich|bar food|country cooking"),
-    ("Breakfast and brunch", r"breakfast|brunch"),
-    ("Cafes and bakeries", r"\bcafe|coffee|bakery|pan dulce|pastr|espresso|boba"),
-    ("Pizza and Italian", r"pizz|italian"),
-    ("Asian", r"asian|chinese|japanese|korean|vietnam|\bthai\b|filipino|sushi|teppanyaki|hibachi|robata|nikkei|poke|hawaiian"),
-    ("Middle Eastern and Mediterranean", r"mediterr|middle eastern|\barab|palestin|lebanese|persian"),
-    ("Indian", r"indian|pakistan"),
-    ("Latin American and Caribbean", r"latin|salvador|pupusa|argentin|peruv|jamaica|caribbean"),
-    ("Vegan and healthy", r"vegan|plant-based|healthy|meal prep|salad"),
-    ("Food trucks and stands", r"truck|\bstand\b|stall|food-court"),
-    ("Bars and brewpubs", r"\bbar and|sports bar|brewpub|taproom|cantina|cocktail|tavern|bar food"),
-)
+FACETS = vocabulary.VOCABULARY.cuisines
 FACET_RES = tuple((name, re.compile(pattern)) for name, pattern in FACETS)
-OTHER = "Other"
+OTHER = vocabulary.OTHER
 
 
 def fold(value: object) -> str:

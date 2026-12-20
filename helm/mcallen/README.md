@@ -42,7 +42,8 @@ Allowlist
 
 - `site/` app.js, base.css, catalog.py, data.json, discovery.py, favicon.svg,
   foods.py, geist-mono.woff2, geist.woff2, hours.py, index.html, list.js,
-  place.css, place.py, semantic.py, server.py, style.css
+  place.css, place.py, semantic.py, server.py, style.css, vocabulary.json,
+  vocabulary.py
 - `licenses/` LICENSE-geist-mono.txt, LICENSE-geist.txt
 - optional `site/menu.idx`, the offline-built semantic index. Copied when the
   commit has it, removed from the chart when it does not.
@@ -91,6 +92,12 @@ than promoting the older commit.
 To return to a revision from before `site/foods.py` and `site/list.js`,
 revert the whole redesign release commit in this repository, so its
 allowlists, `site/` and `SOURCE` move back together.
+
+App commits from before `site/vocabulary.json` and `site/vocabulary.py`,
+including `b6ccec2f1c9619ad7345d5d967d228adca11b2e1`, also fail the helper's
+checks. To return to one of them, revert the whole vocabulary release commit in
+this repository, so `promote.py`, the ConfigMap template, `site/` and `SOURCE`
+move back together.
 
 ## Deploy
 

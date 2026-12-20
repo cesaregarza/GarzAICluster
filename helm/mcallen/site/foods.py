@@ -1,7 +1,7 @@
 """Food groups and kinds for the home page selector.
 
-One table declares every group, the broad cuisines it stands for and the kinds
-listed under it. A place kind is read from a restaurant's cuisine line. A dish
+The vocabulary file declares every group, the broad cuisines it stands for and
+the kinds listed under it. A place kind is read from a restaurant's cuisine line. A dish
 kind holds every restaurant whose menu items, dish line or description name the
 dish, by the guide's own search rules, so it counts a dish at any kind of
 restaurant. A kind has one membership however many groups list it, so its
@@ -16,6 +16,7 @@ import re
 from dataclasses import dataclass
 
 import catalog
+import vocabulary
 
 # A kind with fewer restaurants than this is left off the selector lists. It stays
 # in the payload, so typing its name still finds it.
@@ -47,108 +48,9 @@ class Group:
     kinds: tuple[str, ...]
 
 
-KINDS = {
-    "taco-shops": Kind("Taco shops", cuisine=r"taco|taquer"),
-    "mexican-seafood": Kind("Mexican seafood", every=("Mexican", "Seafood")),
-    "street-food": Kind("Street food and snacks", cuisine=r"antojito|gordita|elote|snack|street", every=("Mexican",)),
-    "tex-mex": Kind("Tex-Mex", cuisine=r"tex.?mex"),
-    "bakeries-tortillas": Kind("Bakeries and tortillas", cuisine=r"tortill|pan dulce|panader", every=("Mexican",)),
-    "tacos": Kind("Tacos", search=("taco",)),
-    "fajitas": Kind("Fajitas", search=("fajita",)),
-    "enchiladas": Kind("Enchiladas", search=("enchilada",)),
-    "birria": Kind("Birria and barbacoa", search=("birria", "barbacoa")),
-    "tortas": Kind("Tortas", search=("torta",)),
-    "chilaquiles": Kind("Chilaquiles", search=("chilaquiles",)),
-    "soups": Kind("Soups and menudo", search=("caldo", "menudo", "pozole")),
-    "barbecue": Kind("Barbecue", every=("Barbecue",)),
-    "burger-places": Kind("Burger places", cuisine=r"burger"),
-    "steakhouses": Kind("Steakhouses", cuisine=r"steak"),
-    "sandwich-shops": Kind("Sandwiches and delis", cuisine=r"sandwich|\bdeli\b"),
-    "diners": Kind("Diners and home cooking", cuisine=r"diner|country cooking|home-?style|comfort", every=("American",)),
-    "burgers": Kind("Burgers", search=("burger",)),
-    "wings": Kind("Wings", search=("wings",)),
-    "fried-chicken": Kind("Fried chicken", search=("fried chicken",)),
-    "brisket": Kind("Brisket", search=("brisket",)),
-    "ribs": Kind("Ribs", search=("ribs",)),
-    "japanese": Kind("Japanese and sushi", cuisine=r"japanese|sushi|teppanyaki|hibachi|robata|nikkei", search=("sushi",)),
-    "korean": Kind("Korean", cuisine=r"korean"),
-    "chinese": Kind("Chinese", cuisine=r"chinese"),
-    "vietnamese": Kind("Vietnamese", cuisine=r"vietnam"),
-    "thai": Kind("Thai", cuisine=r"\bthai\b"),
-    "filipino": Kind("Filipino", cuisine=r"filipino"),
-    "poke": Kind("Poke", cuisine=r"poke"),
-    "dumplings": Kind("Dumplings", search=("dumpling", "potsticker", "gyoza")),
-    "ramen": Kind("Ramen", search=("ramen",)),
-    "pho": Kind("Pho", search=("pho",)),
-    "cajun": Kind("Cajun and boils", cuisine=r"cajun|boil"),
-    "shrimp": Kind("Shrimp", search=("shrimp",)),
-    "fish": Kind("Fish", search=("fish",)),
-    "ceviche": Kind("Ceviche", search=("ceviche",)),
-    "crab": Kind("Crab", search=("crab",)),
-    "oysters": Kind("Oysters", search=("oyster", "ostiones")),
-    "coffee-shops": Kind("Coffee shops", cuisine=r"coffee|espresso"),
-    "cafes": Kind("Cafes", cuisine=r"\bcafe"),
-    "bakeries": Kind("Bakeries", cuisine=r"bakery|pastr|panader|pan dulce"),
-    "boba": Kind("Boba and tea", cuisine=r"boba|\btea\b"),
-    "coffee": Kind("Coffee", search=("coffee", "latte")),
-    "brunch": Kind("Brunch", cuisine=r"brunch"),
-    "breakfast-tacos": Kind("Breakfast tacos", search=("breakfast taco",)),
-    "pancakes": Kind("Pancakes and waffles", search=("pancake", "waffle")),
-    "pizza-places": Kind("Pizza places", cuisine=r"pizz"),
-    "italian-restaurants": Kind("Italian restaurants", cuisine=r"italian"),
-    "pizza": Kind("Pizza", search=("pizza",)),
-    "pasta": Kind("Pasta", search=("pasta", "spaghetti", "fettuccine", "lasagna")),
-    "stir-fried-noodles": Kind("Lo mein and pad thai", search=("lo mein", "chow mein", "pad thai")),
-    "food-trucks": Kind("Food trucks and stands", every=("Food trucks and stands",)),
-    "latin": Kind("Latin American and Caribbean", every=("Latin American and Caribbean",)),
-    "bars": Kind("Bars and brewpubs", every=("Bars and brewpubs",)),
-    "vegan": Kind("Vegan and healthy", every=("Vegan and healthy",)),
-    "mediterranean": Kind("Middle Eastern and Mediterranean", every=("Middle Eastern and Mediterranean",)),
-    "indian": Kind("Indian", every=("Indian",)),
-}
-
-GROUPS = (
-    Group("mexican", "Mexican", "Any Mexican restaurant", ("Mexican",), (
-        "taco-shops", "mexican-seafood", "street-food", "tex-mex", "bakeries-tortillas",
-        "tacos", "fajitas", "enchiladas", "birria", "tortas", "chilaquiles", "soups")),
-    Group("american", "American", "Any American restaurant", ("American", "Barbecue"), (
-        "barbecue", "burger-places", "steakhouses", "sandwich-shops", "diners",
-        "burgers", "wings", "fried-chicken", "brisket", "ribs")),
-    Group("asian", "Asian", "Any Asian restaurant", ("Asian",), (
-        "japanese", "korean", "chinese", "vietnamese", "thai", "filipino", "poke", "dumplings", "ramen", "pho")),
-    Group("seafood", "Seafood", "Any seafood restaurant", ("Seafood",), (
-        "mexican-seafood", "cajun", "shrimp", "fish", "ceviche", "crab", "oysters")),
-    Group("coffee-and-sweets", "Coffee and sweets", "Any cafe or bakery", ("Cafes and bakeries",), (
-        "coffee-shops", "cafes", "bakeries", "boba", "coffee")),
-    Group("breakfast", "Breakfast", "Any breakfast or brunch place", ("Breakfast and brunch",), (
-        "brunch", "breakfast-tacos", "chilaquiles", "pancakes")),
-    Group("italian", "Italian", "Any pizza or Italian place", ("Pizza and Italian",), (
-        "pizza-places", "italian-restaurants", "pizza", "pasta")),
-    Group("noodles", "Noodles", "Any noodle dish", (), ("pasta", "ramen", "stir-fried-noodles", "pho")),
-    Group("more", "More", "Any of these", (
-        "Latin American and Caribbean", "Middle Eastern and Mediterranean", "Indian", "Vegan and healthy",
-        "Food trucks and stands", "Bars and brewpubs", catalog.OTHER), (
-        "food-trucks", "latin", "bars", "vegan", "mediterranean", "indian")),
-)
-
-# The pick that stands for each broad cuisine, for links that arrive naming one.
-FACET_PICK = {
-    "Mexican": "mexican",
-    "Seafood": "seafood",
-    "Barbecue": "barbecue",
-    "American": "american",
-    "Breakfast and brunch": "breakfast",
-    "Cafes and bakeries": "coffee-and-sweets",
-    "Pizza and Italian": "italian",
-    "Asian": "asian",
-    "Middle Eastern and Mediterranean": "mediterranean",
-    "Indian": "indian",
-    "Latin American and Caribbean": "latin",
-    "Vegan and healthy": "vegan",
-    "Food trucks and stands": "food-trucks",
-    "Bars and brewpubs": "bars",
-    catalog.OTHER: "more",
-}
+KINDS = {kid: Kind(**fields) for kid, fields in vocabulary.VOCABULARY.kinds.items()}
+GROUPS = tuple(Group(**fields) for fields in vocabulary.VOCABULARY.groups)
+FACET_PICK = vocabulary.VOCABULARY.facet_picks
 
 
 def _restaurant(row: dict) -> str:
