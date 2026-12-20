@@ -358,12 +358,40 @@ h1 {
   background: var(--vt-field);
 }
 
-#nearby {
+#nearby,
+.location-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: 6px 12px;
+}
+
+#nearby {
   margin-top: 10px;
+}
+
+#nearby-count {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+#radius[hidden] + #nearby-count {
+  display: none;
+}
+
+.location-actions {
+  width: 100%;
+  gap: 4px 8px;
+}
+
+#around-here.text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#around-here.text-button ~ .hint {
+  flex-basis: 320px;
 }
 
 #nearby .chip-button {
