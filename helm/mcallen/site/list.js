@@ -54,6 +54,7 @@
       ["M1471", "5401 N 10th St, Suite 129"],
     ]},
     {"id": "10th-auburn", "name": "North 10th & Auburn", "city": "McAllen", "branches": [
+      ["Vdce5076512", "7700 N 10th St Ste H"],
       ["V6fdf7387af", "7713 N 10th St"],
       ["Vd522fb7f8d", "7805 N 10th St"],
       ["M1162", "7912 N 10th St"],
@@ -100,6 +101,7 @@
       ["R24", "4013 W Expressway 83"],
       ["V024c842629", "4117 W Expressway 83"],
       ["Vcce8fa9df3", "4037 W Expressway 83 Ste 115"],
+      ["Vd05a2846b5", "4123 W Expressway 83"],
     ]},
     {"id": "downtown-brownsville", "name": "Downtown Brownsville", "city": "Brownsville", "branches": [
       ["V3b5d2fad94", "1105 E Adams St"],
@@ -785,6 +787,25 @@
       ["Vddb890295f","1224 E Jackson Ave","McAllen",26.191077,-98.20886,"street_range","2027","650507776"],
       ["V68126c217d","3507 N Ware Rd","McAllen",26.239514,-98.256137,"street_range","2028","640938406"],
       ["V15b29116d9","3732 Pecan Blvd Ste 5","McAllen",26.219852,-98.261093,"street_range","2029","641268714"],
+      ["V1f504fcc25","2608 W Expressway 83","McAllen",26.19368,-98.253419,"street_range","3002","635391945"],
+      ["V734e150aa3","4424 N 10th St","McAllen",26.242601,-98.223304,"street_range","3003","657029851"],
+      ["V8bd93eac94","4711 N 10th St","McAllen",26.245296,-98.222967,"street_range","3004","71494625"],
+      ["V0da9fc6e67","501 W Expressway 83","McAllen",26.188286,-98.226839,"street_range","3005","71531280"],
+      ["V96bd32479c","1303 N 10th St","McAllen",26.215191,-98.228104,"street_range","3006","71494463"],
+      ["Vdce5076512","7700 N 10th St Ste H","McAllen",26.268113,-98.218943,"street_range","3007","656272151"],
+      ["V35bf30027c","4501 W Expressway 83 Ste 80-90","McAllen",26.195608,-98.272814,"street_range","3008","71558650"],
+      ["Ve458eb6f12","6117 N Ware Rd","McAllen",26.261724,-98.252356,"street_range","3009","71535283"],
+      ["Vabe0dc0efb","5600 N 10th St","McAllen",26.253789,-98.221387,"street_range","3010","71494568"],
+      ["Vd05a2846b5","4123 W Expressway 83","McAllen",26.195003,-98.268312,"street_range","3011","619981096"],
+      ["V0b65bbbdb7","4313 W Expressway 83 Ste 1","McAllen",26.195309,-98.270652,"street_range","3013","635391947"],
+      ["V5e5d68e523","7100 N 10th St","McAllen",26.265211,-98.219443,"street_range","3014","607610877"],
+      ["Vcc9c34d551","2011 S 10th St","McAllen",26.186136,-98.232944,"street_range","3015","71502074"],
+      ["V26d461f95c","5612 N 10th St Ste 400","McAllen",26.253884,-98.221371,"street_range","3016","71494568"],
+      ["Vabf966561b","5800 N 10th St Ste 340","McAllen",26.255368,-98.221116,"street_range","3017","71494568"],
+      ["Vc30a79baab","1918 S 10th St","McAllen",26.186783,-98.232961,"street_range","3018","71502074"],
+      ["V87b8c576fb","5800 N 10th St Ste 100","McAllen",26.255368,-98.221116,"street_range","3017","71494568"],
+      ["Vfc42c389de","901 W Expressway 83","McAllen",26.188746,-98.230252,"street_range","3020","619981494"],
+      ["V78bfc2c85c","4801 N Ware Rd","McAllen",26.249579,-98.254435,"street_range","3021","657040352"],
     ];
   }
 })());
