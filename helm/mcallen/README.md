@@ -6,71 +6,43 @@ served at https://mcallen.garz.ai. It runs as one stdlib Python process
 
 ## Ownership
 
-App code, data, tests and the research importer live in
+App code, data, tests, the Dockerfile and the release script live in
 `cesaregarza/valley-table` and are edited only there. This chart owns the
-deployment and holds a generated copy of the runtime files from one immutable
-app commit, named in `SOURCE`. Do not edit anything under `site/` or
-`licenses/` by hand. Promote a new app commit instead.
-
-| Path | What |
-| --- | --- |
-| `site/` | runtime files copied byte for byte from the app commit |
-| `licenses/` | Geist font licenses kept for redistribution, not shipped to the pod |
-| `SOURCE` | the full app commit SHA on one line |
-| `promote.py` | stdlib helper that copies and verifies the files |
+deployment and holds no copy of the site. `values.yaml` names one container
+image by digest (`image.digest`) and the app commit it was built from
+(`image.sourceRevision`).
 
 Nothing deploys from the app repository. A change reaches the cluster only as a
 reviewed commit to this repository that Argo CD then syncs.
 
-## Promote an app commit
+## Release
+
+In the app repository, with registry access:
 
 ```sh
-python3 helm/mcallen/promote.py /absolute/path/to/valley-table <40-char-sha>
+git fetch origin main
+python3 -B release.py build <40-char-sha>
+python3 -B release.py check sha256:<digest> <40-char-sha>
 ```
 
-The helper reads each allowlisted path as a Git blob at that commit, so the
-app worktree state does not matter. It rejects a short or uppercase SHA, a SHA
-that is not a commit, missing or empty files, symlinks, submodules and
-directories, and any blob whose content does not match its object id. All
-checks pass before anything is written, and `SOURCE` is written last. It never
-fetches or touches Git refs, and it warns about files in `site/` or
-`licenses/` outside the allowlist. The only file it ever deletes is a chart
-copy of an optional file that the commit does not have, and never through a
-symlink.
-
-Allowlist
-
-- `site/` app.js, base.css, catalog.py, data.json, discovery.py, favicon.svg,
-  foods.py, geist-mono.woff2, geist.woff2, hours.py, index.html, list.js,
-  place.css, place.py, semantic.py, server.py, style.css, vocabulary.json,
-  vocabulary.py
-- `licenses/` LICENSE-geist-mono.txt, LICENSE-geist.txt
-- optional `site/menu.idx`, the offline-built semantic index. Copied when the
-  commit has it, removed from the chart when it does not.
-
-Review the resulting diff and commit it with `SOURCE` in the same commit.
-
-## Verify
+Then set `image.digest` to the printed digest and `image.sourceRevision` to the
+same commit, in one commit here. The reviewer runs `check` on that pair, which
+compares the pushed image with the commit, file by file.
 
 ```sh
-python3 helm/mcallen/promote.py --check /absolute/path/to/valley-table "$(cat helm/mcallen/SOURCE)"
 uv run python -m unittest tests.test_mcallen_chart
 helm lint helm/mcallen
 helm template mcallen helm/mcallen >/dev/null
 ```
 
-`--check` writes nothing. It exits 1 if `SOURCE` names a different commit, if
-any allowlisted file is missing or differs from the blob at that commit, if a
-`site/menu.idx` remains that the commit does not have, or if an unexpected file
-sits in `site/` or `licenses/`. Rendering fails if `SOURCE` is not exactly one
-40 character lowercase SHA and a newline, if any runtime file is missing or
-empty, if any ConfigMap would pass roughly 1000000 encoded bytes, if
-`semantic.enabled` is not a boolean, or if it is true without `site/menu.idx`.
-It also fails if `hours.enabled` is not a boolean, or if it is true while
-`site/server.py` does not accept `--hours-snapshot`.
+Rendering fails if `image.digest` or `image.sourceRevision` is not complete and
+well formed, or if `semantic.enabled` or `hours.enabled` is not a boolean. It
+cannot tell whether a digest exists. A wrong one leaves the new pod unable to
+pull, and the old pod keeps serving because old objects are kept until the new
+pod is healthy.
 
 On the cluster, the pod template carries the annotation
-`valley-table.garz.ai/source-revision` with the promoted SHA.
+`valley-table.garz.ai/source-revision` with the built SHA.
 
 ```sh
 kubectl -n garz-ai get deploy mcallen \
@@ -79,46 +51,22 @@ kubectl -n garz-ai get deploy mcallen \
 
 ## Rollback
 
-Promote the earlier app commit with the helper, or revert the promotion commit
-in this repository. Either way `SOURCE` and `site/` move together, and the
-checksum annotation rolls the pod on sync.
+Put `image.digest` and `image.sourceRevision` back to the earlier pair, or
+revert the release commit. Images keep their `sha-<commit>` tag, so registry
+cleanup does not remove them.
 
-The helper's allowlist requires files that app commits from before discovery
-and semantic search do not have, so promoting one of those fails its checks.
-To roll back that far, revert the whole mcallen change in this repository
-(chart templates, values, `promote.py`, `site/` and `SOURCE` together) rather
-than promoting the older commit.
-
-To return to a revision from before `site/foods.py` and `site/list.js`,
-revert the whole redesign release commit in this repository, so its
-allowlists, `site/` and `SOURCE` move back together.
-
-App commits from before `site/vocabulary.json` and `site/vocabulary.py`,
-including `b6ccec2f1c9619ad7345d5d967d228adca11b2e1`, also fail the helper's
-checks. To return to one of them, revert the whole vocabulary release commit in
-this repository, so `promote.py`, the ConfigMap template, `site/` and `SOURCE`
-move back together.
+To return to a release from before this chart pinned an image, revert the whole
+commit that switched it over.
 
 ## Deploy
 
 Argo CD application `argocd/applications/mcallen.yaml` syncs this chart into
 `garz-ai`, with the same ingress class, external-dns and cert-manager pattern
-as `health-buddy-site`. The pod runs the official `python:3.13-slim` image as
+as `health-buddy-site`. It prunes old objects only after the new pod is healthy
+(`PruneLast=true`), an option that was set on the application before the change
+that pinned an image. The image is pulled with the namespace's `regcred` Secret. It runs as
 UID/GID 65532 with a read-only root filesystem, no capabilities, RuntimeDefault
 seccomp and no service account token. It downloads nothing at start.
-
-The runtime files ship as ConfigMap `binaryData` from an explicit name list in
-`templates/configmap.yaml` (`<release>-app`, `<release>-data`, and
-`<release>-index` only when `site/menu.idx` is present, projected read-only
-together at `/app`), so file contents never pass through `tpl`. Licenses, the
-helper, tests and this README never reach the pod. The pod template carries a
-checksum of all of them, so any promoted change rolls the pod. The externally
-maintained hours ConfigMap is not part of that checksum (see Weekly hours
-snapshot).
-
-Every ConfigMap is annotated `argocd.argoproj.io/sync-options: ServerSideApply=true`
-because client-side apply would copy a several-hundred-KB `data.json` into the
-`last-applied-configuration` annotation, which is capped at 256 KiB.
 
 ## Live semantic search
 
@@ -137,13 +85,13 @@ Because it is on by default, a sync needs both of these in place first.
    through its own SOPS release (`secrets/garz-ai/mcallen-embeddings.enc.yaml`).
    This chart does not create or read it. Without it the new pod does not
    start, and the old one keeps serving.
-2. A promoted app commit that includes `site/menu.idx`. Rendering fails while
-   `semantic.enabled` is true and the index is missing.
+2. A release image. The release script refuses to build one without the
+   search index.
 
 To turn live search off, set `semantic.enabled: false`. That removes both
 search key mounts and their environment variables, and the app falls back to
 local phrases and presets. The Secrets can be removed afterwards in their own
-release. To go back to the chart from before discovery, see Rollback.
+release.
 
 ## Jev filter for Similar dishes
 
@@ -177,7 +125,7 @@ This chart never creates, templates or checksums that ConfigMap. Its contents
 are published separately and change without a sync or a pod restart. The
 kubelet swaps the mounted file in place, usually within a minute or two, and
 the server rereads it every few seconds. The volume is optional, so the pod
-starts and serves the bundled `data.json` while the object or the key is
+starts and serves the guide bundled in the image while the object or the key is
 missing. The server validates each snapshot itself and keeps the guide it is
 already serving when the file is missing, damaged or not allowed.
 
@@ -195,8 +143,8 @@ kubectl -n garz-ai get configmap mcallen-hours \
 
 Operating notes
 
-1. Promote an app commit whose `server.py` accepts `--hours-snapshot` before or
-   together with `hours.enabled: true`. Rendering fails otherwise.
+1. The release script refuses a commit whose `server.py` does not accept
+   `--hours-snapshot`.
 2. The writer account cannot create the ConfigMap, because a Role cannot limit
    `create` by name. Create `mcallen-hours` once, empty, with an identity that
    may, then publish through the writer account with `update` under the
@@ -209,20 +157,7 @@ To roll back the data, pause publishing and put the saved earlier snapshot back
 with `update` under a checked resource version. To stop using snapshots, pause
 publishing and set `hours.enabled: false` in this repository. The sync removes
 the flag, the mount and the writer account, Role and RoleBinding, and rolls the
-pod, which then serves only the bundled `data.json`. The ConfigMap itself is
+pod, which then serves only the bundled guide. The ConfigMap itself is
 left in place and can be deleted separately. Emptying or deleting the ConfigMap
 alone does not revert a running pod, which keeps its last good guide until it
-restarts. Turn `hours.enabled` off in the same commit as any promotion of an
-app commit from before `--hours-snapshot`.
-
-## Run locally
-
-Tests and local development live in the app repository. To serve the pinned
-copy from here
-
-```sh
-python3 helm/mcallen/site/server.py --root helm/mcallen/site --port 8080
-```
-
-For a local browser against `/mcp`, add the local origin with
-`ALLOWED_ORIGINS=https://mcallen.garz.ai,http://localhost:8080`.
+restarts.

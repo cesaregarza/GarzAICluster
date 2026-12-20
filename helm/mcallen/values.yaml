@@ -1,13 +1,17 @@
-# mcallen.garz.ai serves Valley Table. The app (site/server.py) and its files
-# (site/*.html, *.css, *.js, *.svg, data.json, and the optional menu.idx index)
-# ship in ConfigMaps built from
-# this chart, so changing any of them rolls the pod through a checksum.
+# mcallen.garz.ai serves Valley Table. The app and its files ship in one container image,
+# built from one commit of the app repository and pinned here by digest.
 replicaCount: 1
 
 image:
-  repository: python
-  tag: "3.13-slim"
+  repository: registry.digitalocean.com/sendouq/valley-table
+  # The digest the app release script printed for sourceRevision.
+  digest: "sha256:6a947cc84085aac1f40bba6602733be2daace6271355f5613e92b548c95fcd33"
+  # Full app commit SHA the image was built from.
+  sourceRevision: "496adc429d7bd07708d177097b917a7c31b0c63b"
   pullPolicy: IfNotPresent
+
+imagePullSecrets:
+  - regcred
 
 nameOverride: ""
 fullnameOverride: ""
@@ -18,8 +22,8 @@ site:
   # Browser Origins accepted on POST /mcp. Requests without Origin are allowed.
   allowedOrigins: https://mcallen.garz.ai
 
-# Live phrase search in Explore. On; local mood presets work either way. It needs
-# site/menu.idx in the promoted app commit (render fails otherwise) and the
+# Live phrase search in Explore. On; local mood presets work either way. It needs the
+# search index, which every release image carries, and the
 # Secret mcallen-embeddings with key api-key already in the namespace before
 # deploy. The pod reads only that key as a file. Never put key material here.
 # Set false to remove both search keys. Local phrases and mood presets remain.
@@ -36,9 +40,8 @@ jev:
 # ConfigMap <fullname>-hours read-only and passes its path to --hours-snapshot,
 # and the chart adds the <fullname>-hours-writer ServiceAccount, Role and
 # RoleBinding (get and update on that one object). The ConfigMap is maintained
-# outside this chart and may be missing. It needs a promoted server.py that
-# accepts --hours-snapshot (render fails otherwise). Set false to remove the
-# mount, the flag and the writer identity and serve only the bundled data.json.
+# outside this chart and may be missing. Set false to remove the mount, the flag
+# and the writer identity and serve only the guide bundled in the image.
 hours:
   enabled: true
 

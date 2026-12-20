@@ -1,10 +1,6 @@
-"""Check Valley Table search modes and the promoted runtime file contract."""
+"""Check Valley Table search modes and the pinned image contract."""
 
-import base64
-import runpy
-import shutil
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,15 +9,25 @@ from ruamel.yaml import YAML
 
 ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "helm/mcallen"
-VOCABULARY = ("vocabulary.json", "vocabulary.py")
+APPLICATION = ROOT / "argocd/applications/mcallen.yaml"
+CHART_FILES = {
+    ".helmignore",
+    "Chart.yaml",
+    "README.md",
+    "values.yaml",
+    "templates/_helpers.tpl",
+    "templates/certificate.yaml",
+    "templates/deployment.yaml",
+    "templates/hours-writer.yaml",
+    "templates/ingress.yaml",
+    "templates/service.yaml",
+}
 
 
-def render(*args, chart=CHART, template="deployment"):
+def render(*args, template="deployment"):
+    show = ["--show-only", f"templates/{template}.yaml"] if template else []
     return subprocess.run(
-        [
-            "helm", "template", "mcallen", str(chart), "--namespace", "garz-ai",
-            "--show-only", f"templates/{template}.yaml", *args,
-        ],
+        ["helm", "template", "mcallen", str(CHART), "--namespace", "garz-ai", *show, *args],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -29,6 +35,11 @@ def render(*args, chart=CHART, template="deployment"):
 
 
 class McAllenChartTests(unittest.TestCase):
+    def pod_template(self, *args):
+        result = render(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return YAML(typ="safe").load(result.stdout)["spec"]["template"]
+
     def test_search_modes_mount_only_the_required_keys_in_web(self):
         for semantic, jev in ((True, True), (True, False), (False, True), (False, False)):
             with self.subTest(semantic=semantic, jev=jev):
@@ -79,37 +90,79 @@ class McAllenChartTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("jev.enabled", result.stderr)
 
+    def test_image_is_pinned_by_digest_and_pulled_with_the_registry_secret(self):
+        values = YAML(typ="safe").load(CHART / "values.yaml")
+        image = values["image"]
+        self.assertRegex(image["digest"], r"^sha256:[0-9a-f]{64}$")
+        # A placeholder renders but cannot be pulled, so it must never be committed.
+        self.assertNotEqual(image["digest"], "sha256:" + "0" * 64)
+        self.assertRegex(image["sourceRevision"], r"^[0-9a-f]{40}$")
+        self.assertNotIn("tag", image)
+        template = self.pod_template()
+        pod = template["spec"]
+        [web] = pod["containers"]
+        self.assertEqual(web["image"], f"{image['repository']}@{image['digest']}")
+        self.assertEqual(pod["imagePullSecrets"], [{"name": "regcred"}])
+        self.assertEqual(
+            template["metadata"]["annotations"],
+            {"valley-table.garz.ai/source-revision": image["sourceRevision"]},
+        )
+
+    def test_render_fails_without_a_complete_digest_and_commit(self):
+        cases = {
+            "image.digest": ("", "sha256:abc", "latest", "sha256:" + "A" * 64, "0" * 64),
+            "image.sourceRevision": ("", "496adc4", "main", "A" * 40),
+        }
+        for key, values in cases.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    result = render("--set-string", f"{key}={value}")
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(key, result.stderr)
+
+    def test_the_image_supplies_the_site_and_the_other_mounts_stay(self):
+        pod = self.pod_template()["spec"]
+        [web] = pod["containers"]
+        self.assertEqual(
+            web["command"],
+            ["python3", "-I", "-B", "/app/server.py", "--root", "/app", "--port", "8080",
+             "--hours-snapshot", "/var/run/valley-hours/guide.snapshot"],
+        )
+        self.assertEqual(
+            {m["name"]: m["mountPath"] for m in web["volumeMounts"]},
+            {
+                "embeddings-key": "/var/run/secrets/valley-table",
+                "jev-key": "/var/run/secrets/valley-table-jev",
+                "hours": "/var/run/valley-hours",
+            },
+        )
+        self.assertEqual([v["name"] for v in pod["volumes"]], ["embeddings-key", "jev-key", "hours"])
+        self.assertIs(web["securityContext"]["readOnlyRootFilesystem"], True)
+        self.assertEqual(web["securityContext"]["capabilities"], {"drop": ["ALL"]})
+        self.assertEqual(pod["securityContext"]["runAsUser"], 65532)
+        self.assertEqual(web["resources"]["limits"], {"cpu": "200m", "memory": "128Mi"})
+
+    def test_a_pod_with_no_mounts_still_renders(self):
+        pod = self.pod_template("--set", "semantic.enabled=false,hours.enabled=false")["spec"]
+        self.assertNotIn("volumes", pod)
+        self.assertNotIn("volumeMounts", pod["containers"][0])
+
+    def test_no_site_files_come_back_into_the_chart(self):
+        found = {
+            path.relative_to(CHART).as_posix()
+            for path in CHART.rglob("*")
+            if path.is_file() and "__pycache__" not in path.parts
+        }
+        self.assertEqual(found, CHART_FILES)
+        result = render(template=None)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        kinds = [doc["kind"] for doc in YAML(typ="safe").load_all(result.stdout) if doc]
+        self.assertNotIn("ConfigMap", kinds)
+
     def test_old_objects_are_pruned_after_the_new_pod_is_healthy(self):
-        application = YAML(typ="safe").load(ROOT / "argocd/applications/mcallen.yaml")
+        application = YAML(typ="safe").load(APPLICATION)
         self.assertIn("PruneLast=true", application["spec"]["syncPolicy"]["syncOptions"])
 
-    def test_app_configmap_ships_every_mandatory_runtime_file(self):
-        promote = runpy.run_path(str(CHART / "promote.py"))
-        mandatory = {
-            path.removeprefix("site/")
-            for path in promote["ALLOWED"]
-            if path.startswith("site/")
-        }
-        self.assertLessEqual(set(VOCABULARY), mandatory)
 
-        result = render(template="configmap")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        configmaps = [doc for doc in YAML(typ="safe").load_all(result.stdout) if doc]
-        [app] = [doc for doc in configmaps if doc["metadata"]["name"].endswith("-app")]
-        # data.json is mandatory too, but ships in its own ConfigMap.
-        self.assertEqual(set(app["binaryData"]), mandatory - {"data.json"})
-        for name, encoded in app["binaryData"].items():
-            with self.subTest(name=name):
-                self.assertEqual(
-                    base64.b64decode(encoded), (CHART / "site" / name).read_bytes()
-                )
-
-    def test_render_fails_without_a_vocabulary_file(self):
-        for name in VOCABULARY:
-            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
-                chart = Path(tmp) / "mcallen"
-                shutil.copytree(CHART, chart)
-                (chart / "site" / name).unlink()
-                result = render(chart=chart, template="configmap")
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(f"site/{name} is missing or empty", result.stderr)
+if __name__ == "__main__":
+    unittest.main()

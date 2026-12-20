@@ -1,6 +1,7 @@
-{{- /* configmap.yaml validates semantic.enabled and fails when it is on without menu.idx. */ -}}
 {{- $semantic := .Values.semantic.enabled -}}
-{{- $index := .Files.Get "site/menu.idx" -}}
+{{- if not (kindIs "bool" $semantic) -}}
+{{- fail "semantic.enabled must be true or false" -}}
+{{- end -}}
 {{- $keyDir := "/var/run/secrets/valley-table" -}}
 {{- $jevEnabled := (.Values.jev | default dict).enabled -}}
 {{- if not (kindIs "bool" $jevEnabled) -}}
@@ -27,13 +28,17 @@ spec:
       labels:
         {{- include "mcallen.selectorLabels" . | nindent 8 }}
       annotations:
-        # Covers every runtime file, data.json and menu.idx, so any change rolls the pod.
-        checksum/site: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
-        # App commit the runtime files were promoted from, read from SOURCE.
+        # App commit the pinned image was built from.
         valley-table.garz.ai/source-revision: {{ include "mcallen.sourceRevision" . | quote }}
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -46,7 +51,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: {{ include "mcallen.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           # -I ignores PYTHON* variables and the user site directory; server.py then adds only its
           # own reviewed directory (/app) to sys.path to import sibling modules. -B writes no bytecode.
@@ -100,10 +105,9 @@ spec:
             capabilities:
               drop:
                 - ALL
+          {{- if or $semantic $hours }}
           volumeMounts:
-            - name: site
-              mountPath: /app
-              readOnly: true
+          {{- end }}
             {{- if $semantic }}
             - name: embeddings-key
               mountPath: {{ $keyDir }}
@@ -122,19 +126,9 @@ spec:
             {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+      {{- if or $semantic $hours }}
       volumes:
-        - name: site
-          projected:
-            defaultMode: 0444
-            sources:
-              - configMap:
-                  name: {{ include "mcallen.fullname" . }}-app
-              - configMap:
-                  name: {{ include "mcallen.fullname" . }}-data
-              {{- if $index }}
-              - configMap:
-                  name: {{ include "mcallen.fullname" . }}-index
-              {{- end }}
+      {{- end }}
         {{- if $semantic }}
         - name: embeddings-key
           secret:
