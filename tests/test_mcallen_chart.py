@@ -94,6 +94,8 @@ class McAllenChartTests(unittest.TestCase):
         values = YAML(typ="safe").load(CHART / "values.yaml")
         image = values["image"]
         self.assertRegex(image["digest"], r"^sha256:[0-9a-f]{64}$")
+        # A placeholder renders but cannot be pulled, so it must never be committed.
+        self.assertNotEqual(image["digest"], "sha256:" + "0" * 64)
         self.assertRegex(image["sourceRevision"], r"^[0-9a-f]{40}$")
         self.assertNotIn("tag", image)
         template = self.pod_template()

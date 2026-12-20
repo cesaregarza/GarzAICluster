@@ -5,7 +5,7 @@ replicaCount: 1
 image:
   repository: registry.digitalocean.com/sendouq/valley-table
   # The digest the app release script printed for sourceRevision.
-  digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  digest: "sha256:6a947cc84085aac1f40bba6602733be2daace6271355f5613e92b548c95fcd33"
   # Full app commit SHA the image was built from.
   sourceRevision: "496adc429d7bd07708d177097b917a7c31b0c63b"
   pullPolicy: IfNotPresent

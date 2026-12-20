@@ -38,7 +38,8 @@ helm template mcallen helm/mcallen >/dev/null
 Rendering fails if `image.digest` or `image.sourceRevision` is not complete and
 well formed, or if `semantic.enabled` or `hours.enabled` is not a boolean. It
 cannot tell whether a digest exists. A wrong one leaves the new pod unable to
-pull while the old pod keeps serving.
+pull, and the old pod keeps serving because old objects are kept until the new
+pod is healthy.
 
 On the cluster, the pod template carries the annotation
 `valley-table.garz.ai/source-revision` with the built SHA.
@@ -61,8 +62,9 @@ commit that switched it over.
 
 Argo CD application `argocd/applications/mcallen.yaml` syncs this chart into
 `garz-ai`, with the same ingress class, external-dns and cert-manager pattern
-as `health-buddy-site`, and prunes old objects only after the new pod is
-healthy. The image is pulled with the namespace's `regcred` Secret. It runs as
+as `health-buddy-site`. It prunes old objects only after the new pod is healthy
+(`PruneLast=true`), an option that was set on the application before the change
+that pinned an image. The image is pulled with the namespace's `regcred` Secret. It runs as
 UID/GID 65532 with a read-only root filesystem, no capabilities, RuntimeDefault
 seccomp and no service account token. It downloads nothing at start.
 
