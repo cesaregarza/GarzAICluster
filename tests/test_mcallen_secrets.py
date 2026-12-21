@@ -21,7 +21,7 @@ class McAllenSecretsTests(unittest.TestCase):
         self.assertEqual(config["namespace"], web["destination"]["namespace"])
         self.assertIn("ksops.yaml", config["generators"])
         files = yaml.load(directory / "ksops.yaml")["files"]
-        for name in ("mcallen-embeddings.enc.yaml", "mcallen-jev.enc.yaml"):
+        for name in ("mcallen-embeddings.enc.yaml", "mcallen-jev.enc.yaml", "mcallen-google-isochrones.enc.yaml"):
             with self.subTest(name=name):
                 self.assertEqual(files.count(name), 1)
                 self.assertTrue((directory / name).is_file())
