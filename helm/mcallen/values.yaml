@@ -5,9 +5,9 @@ replicaCount: 1
 image:
   repository: registry.digitalocean.com/sendouq/valley-table
   # The digest the app release script printed for sourceRevision.
-  digest: "sha256:6a947cc84085aac1f40bba6602733be2daace6271355f5613e92b548c95fcd33"
+  digest: "sha256:3993752d0eade2105de7e3f0043f033fa06c2fa6d1364ab3a02e96aab3ed8fb4"
   # Full app commit SHA the image was built from.
-  sourceRevision: "496adc429d7bd07708d177097b917a7c31b0c63b"
+  sourceRevision: "8a5419891e8d66d71fdea593e038d2210d603cbb"
   pullPolicy: IfNotPresent
 
 imagePullSecrets:
@@ -35,6 +35,11 @@ semantic:
 # false leave live embedding results available without the additional filter.
 jev:
   enabled: true
+
+# Around here. Select google during free Preview, amazon after the switch,
+# or disabled for local miles only. Each provider has a separate Secret.
+drive:
+  provider: google
 
 # Weekly hours between promotions. On, the pod mounts key guide.snapshot of
 # ConfigMap <fullname>-hours read-only and passes its path to --hours-snapshot,
