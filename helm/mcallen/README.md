@@ -35,9 +35,10 @@ helm lint helm/mcallen
 helm template mcallen helm/mcallen >/dev/null
 ```
 
-Rendering fails if `image.digest` or `image.sourceRevision` is not complete and
-well formed, or if `semantic.enabled` or `hours.enabled` is not a boolean. It
-cannot tell whether a digest exists. A wrong one leaves the new pod unable to
+Rendering requires a complete, well-formed `image.digest` and `image.sourceRevision`,
+boolean values for `semantic.enabled`, `jev.enabled` and `hours.enabled`, and
+a `drive.provider` of `google`, `amazon` or `disabled`. Helm cannot tell whether
+a digest exists. A wrong one leaves the new pod unable to
 pull, and the old pod keeps serving because old objects are kept until the new
 pod is healthy.
 
@@ -130,8 +131,9 @@ Before switching, provision the chosen credential through `garz-ai-secrets`
 in a separate release. Check that the Secret has the key `api-key` without
 printing it. Only the web container mounts the selected key, read-only at
 `/var/run/secrets/valley-table-drive/api-key` with mode 0440. The optional
-mount lets the app keep miles available when the key is absent. Roll the
-pod after a key rotation because the server reads the key at startup.
+mount lets the app keep miles available when the key is absent. The server
+reads the key at startup. Roll the web pod after a key rotation or if the
+Secret first becomes available after startup.
 
 After the rollout, check `drive.provider` in `/api/guide` and confirm the
 prompt names the same provider. A fresh check requires explicit consent.

@@ -85,7 +85,7 @@ class McAllenChartTests(unittest.TestCase):
                     self.assertNotIn("VALLEY_TABLE_TYPESAFE_KEY_FILE", env)
                 self.assertEqual(set(secrets), expected)
 
-    def test_only_the_selected_routing_key_is_available_with_or_without_search(self):
+    def test_only_the_selected_routing_key_is_available_without_search(self):
         cases = (
             ("google", "mcallen-google-isochrones", "VALLEY_TABLE_GOOGLE_ISOCHRONES_KEY_FILE"),
             ("amazon", "mcallen-amazon-location", "VALLEY_TABLE_AMAZON_LOCATION_KEY_FILE"),
@@ -153,8 +153,13 @@ class McAllenChartTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(key, result.stderr)
 
-    def test_the_image_supplies_the_site_and_the_other_mounts_stay(self):
-        pod = self.pod_template("--set", "drive.provider=google")["spec"]
+    def test_switching_providers_preserves_search_keys_and_hours(self):
+        for provider in ("google", "amazon"):
+            with self.subTest(provider=provider):
+                pod = self.pod_template("--set", f"drive.provider={provider}")["spec"]
+                self.check_web_pod(pod, provider)
+
+    def check_web_pod(self, pod, provider):
         [web] = pod["containers"]
         self.assertEqual(
             web["command"],
@@ -172,7 +177,9 @@ class McAllenChartTests(unittest.TestCase):
         )
         self.assertEqual([v["name"] for v in pod["volumes"]], ["embeddings-key", "jev-key", "drive-key", "hours"])
         env = {entry["name"]: entry["value"] for entry in web["env"]}
-        self.assertEqual(env["VALLEY_TABLE_DRIVE_PROVIDER"], "google")
+        self.assertEqual(env["VALLEY_TABLE_DRIVE_PROVIDER"], provider)
+        self.assertIn("VALLEY_TABLE_OPENAI_KEY_FILE", env)
+        self.assertIn("VALLEY_TABLE_TYPESAFE_KEY_FILE", env)
         self.assertIs(web["securityContext"]["readOnlyRootFilesystem"], True)
         self.assertEqual(web["securityContext"]["capabilities"], {"drop": ["ALL"]})
         self.assertEqual(pod["securityContext"]["runAsUser"], 65532)
