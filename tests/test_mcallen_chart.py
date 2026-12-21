@@ -43,7 +43,7 @@ class McAllenChartTests(unittest.TestCase):
     def test_search_modes_mount_only_the_required_keys_in_web(self):
         for semantic, jev in ((True, True), (True, False), (False, True), (False, False)):
             with self.subTest(semantic=semantic, jev=jev):
-                flags = f"semantic.enabled={semantic},jev.enabled={jev}".lower()
+                flags = f"semantic.enabled={semantic},jev.enabled={jev},drive.provider=disabled".lower()
                 result = render("--set", flags)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 deployment = YAML(typ="safe").load(result.stdout)
@@ -85,6 +85,39 @@ class McAllenChartTests(unittest.TestCase):
                     self.assertNotIn("VALLEY_TABLE_TYPESAFE_KEY_FILE", env)
                 self.assertEqual(set(secrets), expected)
 
+    def test_only_the_selected_routing_key_is_available_without_search(self):
+        cases = (
+            ("google", "mcallen-google-isochrones", "VALLEY_TABLE_GOOGLE_ISOCHRONES_KEY_FILE"),
+            ("amazon", "mcallen-amazon-location", "VALLEY_TABLE_AMAZON_LOCATION_KEY_FILE"),
+        )
+        for provider, secret, variable in cases:
+            with self.subTest(provider=provider):
+                flags = f"semantic.enabled=false,hours.enabled=false,drive.provider={provider}"
+                pod = self.pod_template("--set", flags)["spec"]
+                [web] = pod["containers"]
+                self.assertFalse(pod.get("initContainers"))
+                self.assertEqual(pod["securityContext"]["fsGroup"], 65532)
+                self.assertFalse(pod["automountServiceAccountToken"])
+                self.assertEqual(pod["volumes"], [{"name": "drive-key", "secret": {
+                    "secretName": secret, "optional": True, "defaultMode": 0o440,
+                    "items": [{"key": "api-key", "path": "api-key"}],
+                }}])
+                directory = "/var/run/secrets/valley-table-drive"
+                self.assertEqual(web["volumeMounts"], [{
+                    "name": "drive-key", "mountPath": directory, "readOnly": True,
+                }])
+                self.assertEqual([e for e in web["env"] if e["name"].startswith("VALLEY_TABLE_")], [
+                    {"name": "VALLEY_TABLE_DRIVE_PROVIDER", "value": provider},
+                    {"name": variable, "value": f"{directory}/api-key"},
+                ])
+
+    def test_invalid_provider_cannot_enable_routing(self):
+        for name in ("unknown", "true", "false", ""):
+            with self.subTest(name=name):
+                result = render("--set", f"drive.provider={name}")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("drive.provider", result.stderr)
+
     def test_string_false_cannot_enable_jev(self):
         result = render("--set-string", "jev.enabled=false")
         self.assertNotEqual(result.returncode, 0)
@@ -120,8 +153,13 @@ class McAllenChartTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(key, result.stderr)
 
-    def test_the_image_supplies_the_site_and_the_other_mounts_stay(self):
-        pod = self.pod_template()["spec"]
+    def test_switching_providers_preserves_search_keys_and_hours(self):
+        for provider in ("google", "amazon"):
+            with self.subTest(provider=provider):
+                pod = self.pod_template("--set", f"drive.provider={provider}")["spec"]
+                self.check_web_pod(pod, provider)
+
+    def check_web_pod(self, pod, provider):
         [web] = pod["containers"]
         self.assertEqual(
             web["command"],
@@ -133,19 +171,26 @@ class McAllenChartTests(unittest.TestCase):
             {
                 "embeddings-key": "/var/run/secrets/valley-table",
                 "jev-key": "/var/run/secrets/valley-table-jev",
+                "drive-key": "/var/run/secrets/valley-table-drive",
                 "hours": "/var/run/valley-hours",
             },
         )
-        self.assertEqual([v["name"] for v in pod["volumes"]], ["embeddings-key", "jev-key", "hours"])
+        self.assertEqual([v["name"] for v in pod["volumes"]], ["embeddings-key", "jev-key", "drive-key", "hours"])
+        env = {entry["name"]: entry["value"] for entry in web["env"]}
+        self.assertEqual(env["VALLEY_TABLE_DRIVE_PROVIDER"], provider)
+        self.assertIn("VALLEY_TABLE_OPENAI_KEY_FILE", env)
+        self.assertIn("VALLEY_TABLE_TYPESAFE_KEY_FILE", env)
         self.assertIs(web["securityContext"]["readOnlyRootFilesystem"], True)
         self.assertEqual(web["securityContext"]["capabilities"], {"drop": ["ALL"]})
         self.assertEqual(pod["securityContext"]["runAsUser"], 65532)
         self.assertEqual(web["resources"]["limits"], {"cpu": "200m", "memory": "128Mi"})
 
     def test_a_pod_with_no_mounts_still_renders(self):
-        pod = self.pod_template("--set", "semantic.enabled=false,hours.enabled=false")["spec"]
+        pod = self.pod_template("--set", "semantic.enabled=false,hours.enabled=false,drive.provider=disabled")["spec"]
         self.assertNotIn("volumes", pod)
         self.assertNotIn("volumeMounts", pod["containers"][0])
+        self.assertNotIn("fsGroup", pod["securityContext"])
+        self.assertFalse(any(e["name"].startswith("VALLEY_TABLE_") for e in pod["containers"][0]["env"]))
 
     def test_no_site_files_come_back_into_the_chart(self):
         found = {
