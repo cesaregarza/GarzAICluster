@@ -1,3 +1,6 @@
+{{- define "mcallen.deployment" -}}
+{{- $edition := .editionMode | default false -}}
+{{- $selector := ternary "mcallen.editionSelector" "mcallen.selectorLabels" $edition -}}
 {{- $semantic := .Values.semantic.enabled -}}
 {{- if not (kindIs "bool" $semantic) -}}
 {{- fail "semantic.enabled must be true or false" -}}
@@ -20,7 +23,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "mcallen.fullname" . }}
+  name: {{ include "mcallen.fullname" . }}{{ if $edition }}-editions{{ end }}
   labels:
     {{- include "mcallen.labels" . | nindent 4 }}
 spec:
@@ -28,15 +31,19 @@ spec:
   revisionHistoryLimit: 3
   selector:
     matchLabels:
-      {{- include "mcallen.selectorLabels" . | nindent 6 }}
+      {{- include $selector . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "mcallen.selectorLabels" . | nindent 8 }}
+        {{- include $selector . | nindent 8 }}
       annotations:
         # App commit the pinned image was built from.
         valley-table.garz.ai/source-revision: {{ include "mcallen.sourceRevision" . | quote }}
     spec:
+      {{- if $edition }}
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      {{- end }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       {{- with .Values.imagePullSecrets }}
@@ -49,7 +56,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
-        {{- if or $semantic $drive }}
+        {{- if or $semantic $drive $edition }}
         # Gives the mounted key files group 65532 so mode 0440 is readable.
         fsGroup: 65532
         {{- end }}
@@ -65,7 +72,18 @@ spec:
             - python3
             - -I
             - -B
+            {{- if $edition }}
+            - -c
+            - |
+              {{- include "mcallen.restrictTCP" . | nindent 14 }}
+            - /app/edition_server.py
+            - --editions
+            - /projection
+            - --host
+            - 0.0.0.0
+            {{- else }}
             - /app/server.py
+            {{- end }}
             - --root
             - /app
             - --port
@@ -75,6 +93,10 @@ spec:
             - {{ $hoursDir }}/guide.snapshot
             {{- end }}
           env:
+            {{- if $edition }}
+            - name: TMPDIR
+              value: /tmp
+            {{- end }}
             - name: PUBLIC_URL
               value: {{ .Values.site.publicUrl | quote }}
             - name: ALLOWED_ORIGINS
@@ -106,7 +128,7 @@ spec:
             periodSeconds: 30
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: {{ ternary "/readyz" "/healthz" $edition }}
               port: http
             initialDelaySeconds: 2
             periodSeconds: 10
@@ -117,9 +139,16 @@ spec:
             capabilities:
               drop:
                 - ALL
-          {{- if or $semantic $drive $hours }}
+          {{- if or $semantic $drive $hours $edition }}
           volumeMounts:
           {{- end }}
+            {{- if $edition }}
+            - name: projection
+              mountPath: /projection
+              readOnly: true
+            - name: temporary
+              mountPath: /tmp
+            {{- end }}
             {{- if $semantic }}
             - name: embeddings-key
               mountPath: {{ $keyDir }}
@@ -143,9 +172,68 @@ spec:
             {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-      {{- if or $semantic $drive $hours }}
+        {{- if $edition }}
+        - name: reader
+          image: {{ include "mcallen.image" (dict "Values" (dict "image" .Values.editions.reader)) | quote }}
+          imagePullPolicy: IfNotPresent
+          command: ["python3", "-IB", "/app/reader.py"]
+          # Monitor the worker independently of upstream availability.
+          livenessProbe:
+            exec:
+              command: ["python3", "-IB", "/app/reader.py", "alive"]
+            initialDelaySeconds: 40
+            periodSeconds: 30
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65531
+            runAsGroup: 65531
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: projection
+              mountPath: /projection
+            - name: status
+              mountPath: /status
+            - name: reader-key
+              mountPath: /run/secrets/editions
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+        {{- end }}
+      {{- if or $semantic $drive $hours $edition }}
       volumes:
       {{- end }}
+        {{- if $edition }}
+        - name: projection
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi
+        - name: temporary
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: status
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: reader-key
+          secret:
+            secretName: mcallen-editions
+            defaultMode: 288  # 0440
+            items:
+              - key: reader
+                path: reader
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
         {{- if $semantic }}
         - name: embeddings-key
           secret:
@@ -187,3 +275,5 @@ spec:
               - key: guide.snapshot
                 path: guide.snapshot
         {{- end }}
+{{- end -}}
+{{ include "mcallen.deployment" . }}

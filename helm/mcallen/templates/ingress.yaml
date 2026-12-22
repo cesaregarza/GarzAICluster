@@ -18,10 +18,14 @@ spec:
     - host: {{ .Values.site.host }}
       http:
         paths:
-          - path: /
-            pathType: Prefix
+          # Keep the internal readiness response out of the public route.
+          {{- $exact := list "/" "/healthz" "/mcp" "/app.js" "/list.js" "/style.css" "/base.css" "/place.css" "/favicon.svg" "/geist.woff2" "/geist-mono.woff2" }}
+          {{- range $path := concat $exact (list "/api" "/assets" "/place") }}
+          - path: {{ $path | quote }}
+            pathType: {{ ternary "Exact" "Prefix" (has $path $exact) }}
             backend:
               service:
-                name: {{ include "mcallen.fullname" . }}
+                name: {{ include "mcallen.fullname" $ }}
                 port:
-                  number: {{ .Values.service.port }}
+                  number: {{ $.Values.service.port }}
+          {{- end }}

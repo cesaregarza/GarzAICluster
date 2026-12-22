@@ -1,21 +1,51 @@
 # mcallen (Valley Table)
 
 Valley Table is a restaurant guide to McAllen and the Texas Rio Grande Valley,
-served at https://mcallen.garz.ai. It runs as one stdlib Python process
-(`site/server.py`) with a read-only MCP endpoint at `POST /mcp`.
+served at https://mcallen.garz.ai with a read-only MCP endpoint at `POST /mcp`.
 
 ## Ownership
 
 App code, data, tests, the Dockerfile and the release script live in
 `cesaregarza/valley-table` and are edited only there. This chart owns the
-deployment and holds no copy of the site. `values.yaml` names one container
-image by digest (`image.digest`) and the app commit it was built from
-(`image.sourceRevision`).
+deployments and holds no copy of the site. The original release uses
+`image.digest` and `image.sourceRevision`. The second release uses
+`editions.image` and `editions.reader`.
 
 Nothing deploys from the app repository. A change reaches the cluster only as a
 reviewed commit to this repository that Argo CD then syncs.
 
-## Release
+## Staging and switching traffic
+
+Both Deployments run independently. The original `mcallen` keeps its existing
+weekly hours mount and selector. Only `mcallen-editions` runs the additional
+reader. Before syncing, provision the dedicated `mcallen-editions` Secret in
+the release namespace outside this repository. Only the reader mounts its
+two keys, with no service account token. Check both private image digests
+against the release artifacts before updating the pins.
+
+The reader writes a separate 32 MiB in-memory projection for each pod. The
+web container mounts it read-only and has a 16 MiB temporary filesystem.
+Both run without capabilities and keep read-only roots. On linux/amd64 the
+web process requires Landlock ABI 4 or later and checks its outbound TCP
+restriction before executing the server. Only DNS and HTTPS TCP ports are
+allowed. The existing provider mounts stay available to the web process.
+Keep the Ingress allowlist in sync with public assets and routes.
+
+Leave `editions.serve` false until direct checks confirm the new pods have
+adopted the verified guide. Check internal `/readyz`, the public response
+bytes, search results and reader freshness independently. A successful
+`/healthz` alone also occurs on a bundled fallback. The reader liveness
+check monitors the process so a temporary upstream outage can leave the
+last successful projection serving.
+
+Switch traffic by changing only `editions.serve` to true. Verify Service
+endpoints and direct responses before and after the switch. To switch back,
+first confirm the original deployment is healthy and still represents all
+approved changes. If so, restore the previous selector with
+`editions.serve: false`. Keep both releases available until recovery and
+the observation window are complete.
+
+## Original image release
 
 In the app repository, with registry access:
 
