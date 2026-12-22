@@ -74,7 +74,7 @@ resources:
 # The second deployment has a separate projection and never mounts weekly hours.
 # Change only serve to route the existing Service once the new pods are verified.
 editions:
-  serve: false
+  serve: true
   image:
     repository: registry.digitalocean.com/sendouq/valley-table
     digest: "sha256:30d91d4c43dab2ef32aea87e9eb58a31665a99aa26da9af1e34334ff66e5fc6e"
