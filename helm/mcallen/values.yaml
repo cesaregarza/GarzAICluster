@@ -70,3 +70,23 @@ resources:
   limits:
     cpu: 200m
     memory: 128Mi
+
+# The second deployment has a separate projection and never mounts weekly hours.
+# Change only serve to route the existing Service once the new pods are verified.
+editions:
+  serve: false
+  image:
+    repository: registry.digitalocean.com/sendouq/valley-table
+    digest: "sha256:30d91d4c43dab2ef32aea87e9eb58a31665a99aa26da9af1e34334ff66e5fc6e"
+    sourceRevision: "48b55108e5bdc85e16898abbc1bb2c08e9bfbc4d"
+    pullPolicy: IfNotPresent
+  reader:
+    repository: registry.digitalocean.com/sendouq/valley-table
+    digest: "sha256:a2f612fd8d7c292c651782006c7a76de112cb7d6fe336a4f496df80c82b0fa2d"
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi

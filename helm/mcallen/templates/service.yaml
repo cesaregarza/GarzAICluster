@@ -12,4 +12,11 @@ spec:
       protocol: TCP
       name: http
   selector:
+    {{- if not (kindIs "bool" .Values.editions.serve) }}
+    {{- fail "editions.serve must be true or false" }}
+    {{- end }}
+    {{- if .Values.editions.serve }}
+    {{- include "mcallen.editionSelector" . | nindent 4 }}
+    {{- else }}
     {{- include "mcallen.selectorLabels" . | nindent 4 }}
+    {{- end }}

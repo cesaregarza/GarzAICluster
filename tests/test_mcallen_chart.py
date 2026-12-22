@@ -18,6 +18,7 @@ CHART_FILES = {
     "templates/_helpers.tpl",
     "templates/certificate.yaml",
     "templates/deployment.yaml",
+    "templates/editions.yaml",
     "templates/hours-writer.yaml",
     "templates/ingress.yaml",
     "templates/service.yaml",
@@ -191,6 +192,92 @@ class McAllenChartTests(unittest.TestCase):
         self.assertNotIn("volumeMounts", pod["containers"][0])
         self.assertNotIn("fsGroup", pod["securityContext"])
         self.assertFalse(any(e["name"].startswith("VALLEY_TABLE_") for e in pod["containers"][0]["env"]))
+
+    def test_service_switch_changes_only_the_selector(self):
+        lint = subprocess.run(["helm", "lint", str(CHART)], text=True, capture_output=True)
+        self.assertEqual(lint.returncode, 0, lint.stdout + lint.stderr)
+        configurations = []
+        for serve in (False, True):
+            result = render("--set", f"editions.serve={str(serve).lower()}", template=None)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            docs = {(v["kind"], v["metadata"]["name"]): v
+                    for v in YAML(typ="safe").load_all(result.stdout) if v}
+            selector = docs["Service", "mcallen"]["spec"].pop("selector")
+            routed = [name for (kind, name), doc in docs.items() if kind == "Deployment"
+                      and selector.items() <= doc["spec"]["template"]["metadata"]["labels"].items()]
+            self.assertEqual(routed, ["mcallen-editions" if serve else "mcallen"])
+            configurations.append(docs)
+        self.assertEqual(*configurations)
+        self.assertNotEqual(render("--set-string", "editions.serve=false").returncode, 0)
+
+    def test_web_reads_only_the_projection_and_keeps_its_provider_keys(self):
+        result = render(template="editions")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        template = YAML(typ="safe").load(result.stdout)["spec"]["template"]
+        pod = template["spec"]
+        web, reader = pod["containers"]
+        self.assertFalse(pod["automountServiceAccountToken"])
+        self.assertFalse(pod.get("initContainers"))
+        self.assertEqual(pod["securityContext"]["seccompProfile"]["type"], "RuntimeDefault")
+        self.assertEqual(pod["securityContext"]["runAsUser"], 65532)
+        self.assertEqual(reader["securityContext"]["runAsUser"], 65531)
+        self.assertEqual(pod["securityContext"]["fsGroup"], 65532)
+        self.assertNotIn("app.kubernetes.io/instance", template["metadata"]["labels"])
+        pins = YAML(typ="safe").load(CHART / "values.yaml")["editions"]
+        annotation = template["metadata"]["annotations"]["valley-table.garz.ai/source-revision"]
+        self.assertEqual(annotation, pins["image"]["sourceRevision"])
+        for container, key in ((web, "image"), (reader, "reader")):
+            self.assertEqual(container["image"], pins[key]["repository"] + "@" + pins[key]["digest"])
+            self.assertRegex(container["image"], r"@sha256:[a-f0-9]{64}$")
+            context = container["securityContext"]
+            self.assertTrue(context["readOnlyRootFilesystem"])
+            self.assertFalse(context["allowPrivilegeEscalation"])
+            self.assertEqual(context["capabilities"]["drop"], ["ALL"])
+            self.assertNotIn("envFrom", container)
+        self.assertNotIn("env", reader)
+        self.assertNotIn("ports", reader)
+        self.assertEqual(web["command"][:4], ["python3", "-I", "-B", "-c"])
+        wrapper = web["command"][4]
+        compile(wrapper, "<web entrypoint>", "exec")
+        self.assertIn("for port in (53, 443)", wrapper)
+        self.assertLess(wrapper.index("errno.EACCES"), wrapper.index("os.execv"))
+        self.assertEqual(web["command"][5:], ["/app/edition_server.py", "--editions", "/projection",
+                                              "--host", "0.0.0.0", "--root", "/app", "--port", "8080"])
+        self.assertEqual(web["readinessProbe"]["httpGet"]["path"], "/readyz")
+        self.assertEqual(web["livenessProbe"]["httpGet"]["path"], "/healthz")
+        env = {e["name"]: e["value"] for e in web["env"]}
+        self.assertEqual(env["PUBLIC_URL"], "https://mcallen.garz.ai")
+        self.assertEqual(env["ALLOWED_ORIGINS"], env["PUBLIC_URL"])
+        self.assertEqual(env["TMPDIR"], "/tmp")
+        mounts = {v["name"]: v for v in web["volumeMounts"]}
+        self.assertEqual(set(mounts), {"projection", "temporary", "embeddings-key", "jev-key", "drive-key"})
+        self.assertTrue(mounts["projection"]["readOnly"])
+        self.assertEqual(mounts["projection"]["mountPath"], "/projection")
+        self.assertEqual(mounts["temporary"], {"name": "temporary", "mountPath": "/tmp"})
+        self.assertEqual(reader["volumeMounts"], [
+            {"name": "projection", "mountPath": "/projection"},
+            {"name": "status", "mountPath": "/status"},
+            {"name": "reader-key", "mountPath": "/run/secrets/editions", "readOnly": True},
+        ])
+        volumes = {v["name"]: v for v in pod["volumes"]}
+        self.assertNotIn("hours", volumes)
+        for name, size in (("projection", "32Mi"), ("temporary", "16Mi"), ("status", "1Mi")):
+            self.assertEqual(volumes[name]["emptyDir"], {"medium": "Memory", "sizeLimit": size})
+        self.assertEqual(volumes["reader-key"]["secret"], {
+            "secretName": "mcallen-editions", "defaultMode": 0o440,
+            "items": [{"key": k, "path": k} for k in ("reader", "ca.crt")],
+        })
+
+    def test_only_public_paths_reach_the_service(self):
+        result = render(template="ingress")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        paths = YAML(typ="safe").load(result.stdout)["spec"]["rules"][0]["http"]["paths"]
+        exact = {"/", "/mcp", "/healthz", "/app.js", "/list.js", "/style.css", "/base.css",
+                 "/place.css", "/favicon.svg", "/geist.woff2", "/geist-mono.woff2"}
+        expected = {path: "Exact" for path in exact}
+        expected.update({path: "Prefix" for path in ("/api", "/assets", "/place")})
+        self.assertEqual({p["path"]: p["pathType"] for p in paths}, expected)
+        self.assertTrue(all(p["backend"]["service"]["name"] == "mcallen" for p in paths))
 
     def test_no_site_files_come_back_into_the_chart(self):
         found = {
