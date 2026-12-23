@@ -50,7 +50,7 @@ the observation window are complete.
 Before syncing, provision an immutable Secret in `garz-ai` outside this
 repository. Name it `mcallen-conventions-<first 16 lowercase SHA-256 digits>`
 and store only `rules.json`. Verify its exact bytes against the independently
-approved digest and its edition against the serving guide. Set
+approved digest and its edition against the original reviewed guide. Set
 `editions.conventionsSha256` to the full approved digest in the web release.
 
 Only the `mcallen-editions` web container receives the read-only file
@@ -58,9 +58,19 @@ at `/var/run/secrets/valley-table-conventions/rules.json` (0440), its path
 in `VALLEY_TABLE_CONVENTIONS_FILE` and the digest in
 `VALLEY_TABLE_CONVENTIONS_SHA256`. The Secret and key are required for
 the replacement pod to start. Check the new pod, edition and search results
-directly. A guide change disables suggestions until that edition has a
-matching reviewed file. Set the digest to `""` to withdraw the mount and
-both variables. Wait for the rollout before retiring the old Secret.
+directly. By default the serving guide must match the original bytes.
+
+To retain suggestions across hours updates, verify the original guide,
+rules and serving guide with the app's evidence tool. The optional
+`editions.conventionsEvidenceSha256` binds the rules digest, the full
+original guide digest and all guide data except the top-level `updated`
+field and each restaurant's `hours`. Only the editions web container gets
+`VALLEY_TABLE_CONVENTIONS_EVIDENCE_SHA256`. A mismatch disables suggestions.
+
+Clear the evidence digest to restore the exact guide check. Set
+`editions.conventionsSha256` to `""` to withdraw the mount and all three
+variables, even if an evidence digest remains. Wait for rollout before
+retiring the Secret.
 
 ## Original image release
 

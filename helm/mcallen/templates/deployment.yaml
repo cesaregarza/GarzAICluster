@@ -21,8 +21,11 @@
 {{- $hours := include "mcallen.hoursEnabled" . -}}
 {{- $hoursDir := "/var/run/valley-hours" -}}
 {{- $pin := .Values.editions.conventionsSha256 -}}
-{{- if not (and (kindIs "string" $pin) (or (eq $pin "") (regexMatch "^[0-9a-f]{64}$" $pin))) -}}
-{{- fail "editions.conventionsSha256 must be empty or 64 lowercase hex characters" -}}
+{{- $evidence := get .Values.editions "conventionsEvidenceSha256" -}}
+{{- range $name, $value := dict "conventionsSha256" $pin "conventionsEvidenceSha256" $evidence -}}
+{{- if not (and (kindIs "string" $value) (or (eq $value "") (regexMatch "^[0-9a-f]{64}$" $value))) -}}
+{{- fail (printf "editions.%s must be empty or 64 lowercase hex characters" $name) -}}
+{{- end -}}
 {{- end -}}
 {{- $conventions := and $edition $pin -}}
 {{- $conventionsDir := "/var/run/secrets/valley-table-conventions" -}}
@@ -108,6 +111,10 @@ spec:
               value: {{ printf "%s/rules.json" $conventionsDir | quote }}
             - name: VALLEY_TABLE_CONVENTIONS_SHA256
               value: {{ $pin | quote }}
+            {{- if $evidence }}
+            - name: VALLEY_TABLE_CONVENTIONS_EVIDENCE_SHA256
+              value: {{ $evidence | quote }}
+            {{- end }}
             {{- end }}
             - name: PUBLIC_URL
               value: {{ .Values.site.publicUrl | quote }}

@@ -75,12 +75,14 @@ resources:
 # Change only serve to route the existing Service once the new pods are verified.
 editions:
   serve: true
-  # Independently approved SHA-256 of rules.json. Empty removes the mount and both settings.
+  # Independently approved SHA-256 of rules.json. Empty removes the mount and all settings.
   conventionsSha256: "4572e6b738d7f4f6a7c16cb9680ce6c3ab2b639b222284e98b22a9a9b4c8de61"
+  # Optional evidence digest. Empty requires an exact match with the approved guide.
+  conventionsEvidenceSha256: "c1e5c9dbea50a63c24a57454b44db4fb10c346fbc03e8f91b5772e9e5b2456d7"
   image:
     repository: registry.digitalocean.com/sendouq/valley-table
-    digest: "sha256:51e2d0b5d135f13f454c573eba13c58d9fd1c2de03d7898398788b96e3ab3ff4"
-    sourceRevision: "55fed92340b8ca81430f48589d03ca7bfba4ae2e"
+    digest: "sha256:e0e2b420b080a074b8c5264661c07839fb69a71fb6590ffa99ea671dec5d27e0"
+    sourceRevision: "47a0630c1aa4abdb90a90fc021cce6e49f565429"
     pullPolicy: IfNotPresent
   reader:
     repository: registry.digitalocean.com/sendouq/valley-table
