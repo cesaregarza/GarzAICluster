@@ -39,6 +39,12 @@ Render locally:
 helm template garz-observability ./helm/garz-observability -n monitoring -f ./helm/garz-observability/values-prod.yaml
 ```
 
+## Grafana's addresses
+
+Grafana answers at `https://grafana.garz.ai` and asks for a login. The old
+address, `grafana.splat.top`, still reaches the same Grafana, which sends every
+request to the same path on `serverDomain`. Each address has its own certificate.
+
 ## Updating Grafana
 
 Grafana keeps its users, dashboards, data sources and public links in one SQLite

@@ -193,6 +193,7 @@ monitoring:
       nameOverride: ""
       className: nginx
       annotations: {}
+      # A host can name its own certificate in tlsSecretName. Without one it uses tls.secretName.
       hosts: []
       tls:
         enabled: false

@@ -17,15 +17,9 @@ metadata:
   {{- end }}
 spec:
   ingressClassName: {{ $ingress.className }}
-  {{- if and $ingress.tls.enabled $ingress.tls.secretName }}
+  {{- if $ingress.tls.enabled }}
   tls:
-    - hosts:
-        {{- range $host := $ingress.hosts }}
-        {{- if $host.host }}
-        - {{ $host.host }}
-        {{- end }}
-        {{- end }}
-      secretName: {{ $ingress.tls.secretName }}
+    {{- include "garzObservability.grafanaTls" $ingress | trim | nindent 4 }}
   {{- end }}
   rules:
     {{- range $host := $ingress.hosts }}

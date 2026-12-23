@@ -49,6 +49,21 @@ class GrafanaTests(unittest.TestCase):
     def test_a_login_is_required(self) -> None:
         self.assertEqual(self.settings()["GF_AUTH_ANONYMOUS_ENABLED"], "false")
 
+    def test_the_old_address_leads_to_the_new_one(self) -> None:
+        settings = self.settings()
+        self.assertEqual(settings["GF_SERVER_DOMAIN"], "grafana.garz.ai")
+        self.assertEqual(settings["GF_SERVER_ROOT_URL"], "https://grafana.garz.ai/")
+        self.assertEqual(settings["GF_SERVER_ENFORCE_DOMAIN"], "true")  # this is what sends other hosts there
+        spec = self.named("Ingress", "grafana-ingress")["spec"]
+        routes = {rule["host"]: rule["http"]["paths"] for rule in spec["rules"]}
+        self.assertEqual(set(routes), {"grafana.garz.ai", "grafana.splat.top"})
+        self.assertEqual(routes["grafana.garz.ai"], routes["grafana.splat.top"])
+
+    def test_each_address_has_its_own_certificate(self) -> None:
+        spec = self.named("Ingress", "grafana-ingress")["spec"]
+        self.assertEqual({entry["secretName"]: entry["hosts"] for entry in spec["tls"]},
+                         {"grafana-garz-ai-tls": ["grafana.garz.ai"], "grafana-tls": ["grafana.splat.top"]})
+
     def test_nothing_is_downloaded_at_startup(self) -> None:
         settings = self.settings()
         self.assertEqual(settings["GF_PLUGINS_PREINSTALL_DISABLED"], "true")
