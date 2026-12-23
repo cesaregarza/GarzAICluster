@@ -77,8 +77,8 @@ editions:
   serve: true
   image:
     repository: registry.digitalocean.com/sendouq/valley-table
-    digest: "sha256:502f8dc623a32d71d0c8a0f2e30fac3ad05446885eb3b679e234ee0cae4e8958"
-    sourceRevision: "bd8cfeec791e3b9c734a2fca2b12cf7c1afaf129"
+    digest: "sha256:333131c608abe2849cd68f7c9f179411a4bcbf38654fcf2fc99774f291ee8820"
+    sourceRevision: "e70f85da92394cf7339c9421fe2628107817cebf"
     pullPolicy: IfNotPresent
   reader:
     repository: registry.digitalocean.com/sendouq/valley-table
