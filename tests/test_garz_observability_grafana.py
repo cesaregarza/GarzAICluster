@@ -78,6 +78,29 @@ class GrafanaTests(unittest.TestCase):
         self.assertEqual(settings["GF_PLUGINS_PREINSTALL_DISABLED"], "true")
         self.assertNotIn("GF_INSTALL_PLUGINS", settings)
 
+    def test_every_dashboard_file_belongs_to_one_folder(self) -> None:
+        # Grafana deletes a dashboard when its provider's name or its file's path changes.
+        config = YAML(typ="safe").load(self.named("ConfigMap", "grafana-dashboard-providers")["data"]["providers.yaml"])
+        folders = {(item["name"], item["options"]["path"]): item["folder"] for item in config["providers"]}
+        self.assertEqual(folders, {("default", "/var/lib/grafana/dashboards/auto"): "Archive",
+                                   ("valley-table", "/var/lib/grafana/dashboards/valley-table"): "Valley Table"})
+        mounts = [mount["mountPath"] for mount in self.pod()["containers"][0]["volumeMounts"]
+                  if mount["name"].startswith("grafana-dashboard-") and mount["name"] != "grafana-dashboard-providers"]
+        archived = [path for path in mounts if path.startswith("/var/lib/grafana/dashboards/auto/")]
+        self.assertEqual(sorted(set(mounts) - set(archived)), ["/var/lib/grafana/dashboards/valley-table"])
+        self.assertEqual(len(archived), len(self.dashboards()) - 1)
+
+    def test_the_valley_table_dashboard_reads_only_its_own_pods(self) -> None:
+        board = next(board for board in self.dashboards() if board["uid"] == "valley-table")
+        queries = [target["expr"] for panel in board["panels"] for target in panel["targets"]]
+        self.assertTrue(queries)
+        for query in queries:
+            self.assertIn('namespace="garz-ai"', query)
+            self.assertRegex(query, r'deployment="mcallen(-editions)?"|pod=~"mcallen-\.\*"')
+        # CPU limits are so far above the use that they would press its lines flat.
+        limited = [panel["title"] for panel in board["panels"] if "resource_limits" in json.dumps(panel["targets"])]
+        self.assertEqual(limited, ["Memory"])
+
     def test_every_dashboard_works_without_a_plugin(self) -> None:
         boards = self.dashboards()
         self.assertTrue(boards)

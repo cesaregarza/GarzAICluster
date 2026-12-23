@@ -48,6 +48,34 @@ request to the same path on `serverDomain`. Each address has its own certificate
 Grafana gives its own counters at `/metrics` without a login. Prometheus reads
 them inside the cluster. From outside, that path leads to the login page.
 
+## Dashboards
+
+The files in `files/grafana/dashboards` fill two Grafana folders:
+
+- **Archive** holds the splat.top dashboards. That site is shut down.
+- **Valley Table** holds the state of the restaurant guide's pods.
+
+Changing a file replaces whatever was edited in Grafana. The edited version stays
+in the dashboard's version history. Dashboards made by hand are never touched.
+
+After a sync that changes the Valley Table dashboard, check every panel:
+
+| Panel | `mcallen-editions` | `mcallen` |
+| --- | --- | --- |
+| Live site | Up | not shown |
+| Older copy | not shown | Ready, or Off when it is scaled to zero |
+| Restarts in the last 24 hours | counted together: 0, unless `kubectl -n garz-ai get pods` shows recent restarts | counted together |
+| Memory | solid lines for `web` and `reader`, near `kubectl -n garz-ai top pod --containers` | one solid line for `web` |
+| CPU | lines for `web` and `reader` | one line for `web` |
+
+Memory also shows each container's limit from `helm/mcallen` as a dashed line. Two
+metric names are used nowhere else in this repository, so check them first if
+something is missing:
+
+- `kube_deployment_status_replicas_available`, if one of the first two panels
+  says "No data".
+- `kube_pod_container_resource_limits`, if the dashed lines are missing.
+
 ## Updating Grafana
 
 Grafana keeps its users, dashboards, data sources and public links in one SQLite

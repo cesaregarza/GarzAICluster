@@ -1,7 +1,7 @@
 {
   "uid": "ripple-performance",
   "title": "Ripple Performance",
-  "tags": ["splattop", "ripple"],
+  "tags": ["splattop", "ripple", "archive"],
   "schemaVersion": 39,
   "version": 1,
   "refresh": "30s",

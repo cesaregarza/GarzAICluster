@@ -1,7 +1,7 @@
 {
   "uid": "api-usage",
   "title": "API Usage Pipeline",
-  "tags": ["splattop", "usage"],
+  "tags": ["splattop", "usage", "archive"],
   "schemaVersion": 39,
   "version": 1,
   "refresh": "30s",

@@ -34,15 +34,27 @@ data:
   providers.yaml: |
     apiVersion: 1
     providers:
+      # The splat.top dashboards. Keep this name and path: Grafana deletes a
+      # dashboard whose provider or file is gone, and moves one to another folder
+      # only when its file changes.
       - name: default
         orgId: 1
-        folder: "SplatTop"
+        folder: "Archive"
         type: file
         disableDeletion: false
         allowUiUpdates: true
         updateIntervalSeconds: 30
         options:
           path: /var/lib/grafana/dashboards/auto
+      - name: valley-table
+        orgId: 1
+        folder: "Valley Table"
+        type: file
+        disableDeletion: false
+        allowUiUpdates: false
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards/valley-table
 ---
 {{- $dashboardFiles := dict
       "core" (dict "file" "files/grafana/dashboards/core.json" "dataKey" "garzObservability-overview.json")
@@ -53,6 +65,7 @@ data:
       "ripple" (dict "file" "files/grafana/dashboards/ripple.json" "dataKey" "ripple-performance.json")
       "api-usage" (dict "file" "files/grafana/dashboards/api-usage.json" "dataKey" "api-usage-pipeline.json")
       "data-pipeline" (dict "file" "files/grafana/dashboards/data-pipeline.json" "dataKey" "data-pipelines.json")
+      "valley-table" (dict "file" "files/grafana/dashboards/valley-table.json" "dataKey" "valley-table.json")
     -}}
 {{- range $dashboard := .Values.monitoring.grafana.dashboards }}
   {{- $info := index $dashboardFiles $dashboard.name }}

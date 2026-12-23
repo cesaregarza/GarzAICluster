@@ -1,7 +1,7 @@
 {
   "uid": "realtime",
   "title": "Realtime Channels",
-  "tags": ["splattop", "realtime"],
+  "tags": ["splattop", "realtime", "archive"],
   "schemaVersion": 39,
   "version": 1,
   "refresh": "15s",

@@ -1,7 +1,7 @@
 {
   "uid": "auth-rate",
   "title": "API Auth & Rate Limiting",
-  "tags": ["splattop", "auth"],
+  "tags": ["splattop", "auth", "archive"],
   "schemaVersion": 39,
   "version": 1,
   "refresh": "30s",

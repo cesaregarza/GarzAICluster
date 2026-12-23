@@ -79,8 +79,13 @@ spec:
             {{- range .Values.monitoring.grafana.dashboards }}
             {{- $dataKey := default (printf "%s.json" .name) .dataKey }}
             - name: grafana-dashboard-{{ .name }}
+              {{- if .directory }}
+              # Mounted whole, so an edited dashboard shows up without a restart.
+              mountPath: /var/lib/grafana/dashboards/{{ .directory }}
+              {{- else }}
               mountPath: /var/lib/grafana/dashboards/auto/{{ $dataKey }}
               subPath: {{ $dataKey }}
+              {{- end }}
               readOnly: true
             {{- end }}
             - name: grafana-tmp
