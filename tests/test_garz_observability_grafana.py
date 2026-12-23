@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+from ruamel.yaml import YAML
+
+CHART = Path(__file__).resolve().parents[1] / "helm" / "garz-observability"
+# Panels the Grafana image brings itself. Any other type needs a plugin.
+BUILT_IN_PANELS = {
+    "barchart", "bargauge", "gauge", "heatmap", "histogram", "logs", "piechart", "row", "stat",
+    "state-timeline", "status-history", "table", "text", "timeseries",
+}
+
+
+@unittest.skipUnless(shutil.which("helm"), "helm is required")
+class GrafanaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        output = subprocess.run(
+            ["helm", "template", "garz-observability", str(CHART), "--namespace", "monitoring",
+             "-f", str(CHART / "values-prod.yaml")],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        cls.documents = [doc for doc in YAML(typ="safe").load_all(output) if doc]
+
+    def named(self, kind: str, name: str) -> dict:
+        matches = [doc for doc in self.documents if doc["kind"] == kind and doc["metadata"]["name"] == name]
+        self.assertEqual(len(matches), 1, name)
+        return matches[0]
+
+    def pod(self) -> dict:
+        return self.named("Deployment", "splattop-prod-grafana")["spec"]["template"]["spec"]
+
+    def settings(self) -> dict[str, str | None]:
+        return {env["name"]: env.get("value") for env in self.pod()["containers"][0]["env"]}
+
+    def dashboards(self) -> list[dict]:
+        boards = []
+        for volume in self.pod()["volumes"]:
+            if volume["name"].startswith("grafana-dashboard-") and volume["name"] != "grafana-dashboard-providers":
+                data = self.named("ConfigMap", volume["configMap"]["name"])["data"]
+                boards += [json.loads(data[item["key"]]) for item in volume["configMap"]["items"]]
+        return boards
+
+    def test_a_login_is_required(self) -> None:
+        self.assertEqual(self.settings()["GF_AUTH_ANONYMOUS_ENABLED"], "false")
+
+    def test_nothing_is_downloaded_at_startup(self) -> None:
+        settings = self.settings()
+        self.assertEqual(settings["GF_PLUGINS_PREINSTALL_DISABLED"], "true")
+        self.assertNotIn("GF_INSTALL_PLUGINS", settings)
+
+    def test_every_dashboard_works_without_a_plugin(self) -> None:
+        boards = self.dashboards()
+        self.assertTrue(boards)
+        for board in boards:
+            panels = [inner for panel in board["panels"] for inner in (panel, *panel.get("panels", []))]
+            self.assertLessEqual({panel["type"] for panel in panels}, BUILT_IN_PANELS, board["title"])
+
+
+if __name__ == "__main__":
+    unittest.main()
