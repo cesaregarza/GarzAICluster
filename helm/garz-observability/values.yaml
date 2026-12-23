@@ -186,6 +186,8 @@ monitoring:
     serverRootUrl: ""
     auth:
       anonymous: false
+      # Whether a dashboard shared as public opens without a login.
+      publicDashboards: true
     metrics:
       enabled: true
     ingress:

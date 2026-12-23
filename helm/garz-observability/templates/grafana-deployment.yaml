@@ -54,6 +54,8 @@ spec:
             {{- end }}
             - name: GF_AUTH_ANONYMOUS_ENABLED
               value: {{ .Values.monitoring.grafana.auth.anonymous | quote }}
+            - name: GF_PUBLIC_DASHBOARDS_ENABLED
+              value: {{ .Values.monitoring.grafana.auth.publicDashboards | quote }}
             - name: GF_METRICS_ENABLED
               value: {{ .Values.monitoring.grafana.metrics.enabled | quote }}
             # Without this, Grafana 12 downloads four extra apps when it starts.

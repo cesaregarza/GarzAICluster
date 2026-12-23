@@ -48,6 +48,9 @@ request to the same path on `serverDomain`. Each address has its own certificate
 Grafana gives its own counters at `/metrics` without a login. Prometheus reads
 them inside the cluster. From outside, that path leads to the login page.
 
+`auth.publicDashboards` is off, so a dashboard shared as public asks for a login
+too. The share itself is kept, and works again if the setting is turned on.
+
 ## Dashboards
 
 The files in `files/grafana/dashboards` fill two Grafana folders:

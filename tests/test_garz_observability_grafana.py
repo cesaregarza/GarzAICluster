@@ -47,7 +47,9 @@ class GrafanaTests(unittest.TestCase):
         return boards
 
     def test_a_login_is_required(self) -> None:
-        self.assertEqual(self.settings()["GF_AUTH_ANONYMOUS_ENABLED"], "false")
+        settings = self.settings()
+        self.assertEqual(settings["GF_AUTH_ANONYMOUS_ENABLED"], "false")
+        self.assertEqual(settings["GF_PUBLIC_DASHBOARDS_ENABLED"], "false")
 
     def test_the_old_address_leads_to_the_new_one(self) -> None:
         settings = self.settings()

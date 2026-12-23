@@ -94,6 +94,8 @@ monitoring:
         cpu: 25m
     serverDomain: grafana.garz.ai
     serverRootUrl: https://grafana.garz.ai/
+    auth:
+      publicDashboards: false
     ingress:
       enabled: true
       nameOverride: grafana-ingress
