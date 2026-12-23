@@ -20,6 +20,12 @@
 {{- $driveDir := "/var/run/secrets/valley-table-drive" -}}
 {{- $hours := include "mcallen.hoursEnabled" . -}}
 {{- $hoursDir := "/var/run/valley-hours" -}}
+{{- $pin := .Values.editions.conventionsSha256 -}}
+{{- if not (and (kindIs "string" $pin) (or (eq $pin "") (regexMatch "^[0-9a-f]{64}$" $pin))) -}}
+{{- fail "editions.conventionsSha256 must be empty or 64 lowercase hex characters" -}}
+{{- end -}}
+{{- $conventions := and $edition $pin -}}
+{{- $conventionsDir := "/var/run/secrets/valley-table-conventions" -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -97,6 +103,12 @@ spec:
             - name: TMPDIR
               value: /tmp
             {{- end }}
+            {{- if $conventions }}
+            - name: VALLEY_TABLE_CONVENTIONS_FILE
+              value: {{ printf "%s/rules.json" $conventionsDir | quote }}
+            - name: VALLEY_TABLE_CONVENTIONS_SHA256
+              value: {{ $pin | quote }}
+            {{- end }}
             - name: PUBLIC_URL
               value: {{ .Values.site.publicUrl | quote }}
             - name: ALLOWED_ORIGINS
@@ -148,6 +160,11 @@ spec:
               readOnly: true
             - name: temporary
               mountPath: /tmp
+            {{- end }}
+            {{- if $conventions }}
+            - name: conventions
+              mountPath: {{ $conventionsDir }}
+              readOnly: true
             {{- end }}
             {{- if $semantic }}
             - name: embeddings-key
@@ -233,6 +250,15 @@ spec:
                 path: reader
               - key: ca.crt
                 path: ca.crt
+        {{- end }}
+        {{- if $conventions }}
+        - name: conventions
+          secret:
+            secretName: mcallen-conventions-{{ trunc 16 $pin }}
+            defaultMode: 288  # 0440
+            items:
+              - key: rules.json
+                path: rules.json
         {{- end }}
         {{- if $semantic }}
         - name: embeddings-key

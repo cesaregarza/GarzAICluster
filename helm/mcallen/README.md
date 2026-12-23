@@ -45,6 +45,23 @@ approved changes. If so, restore the previous selector with
 `editions.serve: false`. Keep both releases available until recovery and
 the observation window are complete.
 
+## Reviewed suggestions
+
+Before syncing, provision an immutable Secret in `garz-ai` outside this
+repository. Name it `mcallen-conventions-<first 16 lowercase SHA-256 digits>`
+and store only `rules.json`. Verify its exact bytes against the independently
+approved digest and its edition against the serving guide. Set
+`editions.conventionsSha256` to the full approved digest in the web release.
+
+Only the `mcallen-editions` web container receives the read-only file
+at `/var/run/secrets/valley-table-conventions/rules.json` (0440), its path
+in `VALLEY_TABLE_CONVENTIONS_FILE` and the digest in
+`VALLEY_TABLE_CONVENTIONS_SHA256`. The Secret and key are required for
+the replacement pod to start. Check the new pod, edition and search results
+directly. A guide change disables suggestions until that edition has a
+matching reviewed file. Set the digest to `""` to withdraw the mount and
+both variables. Wait for the rollout before retiring the old Secret.
+
 ## Original image release
 
 In the app repository, with registry access:

@@ -250,7 +250,10 @@ class McAllenChartTests(unittest.TestCase):
         self.assertEqual(env["ALLOWED_ORIGINS"], env["PUBLIC_URL"])
         self.assertEqual(env["TMPDIR"], "/tmp")
         mounts = {v["name"]: v for v in web["volumeMounts"]}
-        self.assertEqual(set(mounts), {"projection", "temporary", "embeddings-key", "jev-key", "drive-key"})
+        expected = {"projection", "temporary", "embeddings-key", "jev-key", "drive-key"}
+        if pins["conventionsSha256"]:
+            expected.add("conventions")
+        self.assertEqual(set(mounts), expected)
         self.assertTrue(mounts["projection"]["readOnly"])
         self.assertEqual(mounts["projection"]["mountPath"], "/projection")
         self.assertEqual(mounts["temporary"], {"name": "temporary", "mountPath": "/tmp"})
@@ -267,6 +270,44 @@ class McAllenChartTests(unittest.TestCase):
             "secretName": "mcallen-editions", "defaultMode": 0o440,
             "items": [{"key": k, "path": k} for k in ("reader", "ca.crt")],
         })
+
+    def test_conventions_change_only_the_editions_web_mount_and_settings(self):
+        def resources(*args):
+            result = render(*args, template=None)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return {(d["kind"], d["metadata"]["name"]): d
+                    for d in YAML(typ="safe").load_all(result.stdout) if d}
+
+        pin = YAML(typ="safe").load(CHART / "values.yaml")["editions"]["conventionsSha256"]
+        if pin == "":
+            disabled = resources()
+            pin = "0123456789abcdef" * 4
+            enabled = resources("--set-string", f"editions.conventionsSha256={pin}")
+        else:
+            self.assertRegex(pin, r"^[0-9a-f]{64}$")
+            self.assertNotEqual(pin, "0" * 64)
+            enabled = resources()
+            disabled = resources("--set-string", "editions.conventionsSha256=")
+        pod = enabled["Deployment", "mcallen-editions"]["spec"]["template"]["spec"]
+        web, reader = pod["containers"]
+        self.assertEqual((web["name"], reader["name"]), ("web", "reader"))
+        directory = "/var/run/secrets/valley-table-conventions"
+        web["env"].remove({"name": "VALLEY_TABLE_CONVENTIONS_FILE", "value": f"{directory}/rules.json"})
+        web["env"].remove({"name": "VALLEY_TABLE_CONVENTIONS_SHA256", "value": pin})
+        web["volumeMounts"].remove({"name": "conventions", "mountPath": directory, "readOnly": True})
+        pod["volumes"].remove({"name": "conventions", "secret": {
+            "secretName": f"mcallen-conventions-{pin[:16]}", "defaultMode": 0o440,
+            "items": [{"key": "rules.json", "path": "rules.json"}],
+        }})
+        self.assertNotIn("conventions", str(disabled).lower())
+        self.assertEqual(enabled, disabled)
+
+    def test_conventions_reject_invalid_pins(self):
+        for value in ("abc", "A" * 64, "a" * 65, "sha256:" + "a" * 64, "false"):
+            with self.subTest(value=value):
+                result = render("--set", f"editions.conventionsSha256={value}", template="editions")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("editions.conventionsSha256", result.stderr)
 
     def test_only_public_paths_reach_the_service(self):
         result = render(template="ingress")
@@ -290,6 +331,7 @@ class McAllenChartTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         kinds = [doc["kind"] for doc in YAML(typ="safe").load_all(result.stdout) if doc]
         self.assertNotIn("ConfigMap", kinds)
+        self.assertNotIn("Secret", kinds)
 
     def test_old_objects_are_pruned_after_the_new_pod_is_healthy(self):
         application = YAML(typ="safe").load(APPLICATION)
