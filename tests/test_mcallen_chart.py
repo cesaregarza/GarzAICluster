@@ -340,7 +340,8 @@ class McAllenChartTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         paths = YAML(typ="safe").load(result.stdout)["spec"]["rules"][0]["http"]["paths"]
         exact = {"/", "/privacy", "/terms", "/mcp", "/healthz", "/app.js", "/list.js", "/style.css",
-                 "/base.css", "/place.css", "/favicon.svg", "/geist.woff2", "/geist-mono.woff2"}
+                 "/base.css", "/place.css", "/favicon.svg", "/geist.woff2", "/geist-vietnamese.woff2",
+                 "/geist-mono.woff2"}
         expected = {path: "Exact" for path in exact}
         expected.update({path: "Prefix" for path in ("/api", "/assets", "/place")})
         self.assertEqual({p["path"]: p["pathType"] for p in paths}, expected)
