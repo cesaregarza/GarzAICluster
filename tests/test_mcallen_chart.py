@@ -250,9 +250,10 @@ class McAllenChartTests(unittest.TestCase):
         self.assertEqual(env["ALLOWED_ORIGINS"], env["PUBLIC_URL"])
         self.assertEqual(env["TMPDIR"], "/tmp")
         mounts = {v["name"]: v for v in web["volumeMounts"]}
-        self.assertEqual(set(mounts), {
-            "projection", "temporary", "conventions", "embeddings-key", "jev-key", "drive-key",
-        })
+        expected = {"projection", "temporary", "embeddings-key", "jev-key", "drive-key"}
+        if pins["conventionsSha256"]:
+            expected.add("conventions")
+        self.assertEqual(set(mounts), expected)
         self.assertTrue(mounts["projection"]["readOnly"])
         self.assertEqual(mounts["projection"]["mountPath"], "/projection")
         self.assertEqual(mounts["temporary"], {"name": "temporary", "mountPath": "/tmp"})
@@ -278,9 +279,15 @@ class McAllenChartTests(unittest.TestCase):
                     for d in YAML(typ="safe").load_all(result.stdout) if d}
 
         pin = YAML(typ="safe").load(CHART / "values.yaml")["editions"]["conventionsSha256"]
-        self.assertRegex(pin, r"^[0-9a-f]{64}$")
-        self.assertNotEqual(pin, "0" * 64)
-        enabled = resources()
+        if pin == "":
+            disabled = resources()
+            pin = "0123456789abcdef" * 4
+            enabled = resources("--set-string", f"editions.conventionsSha256={pin}")
+        else:
+            self.assertRegex(pin, r"^[0-9a-f]{64}$")
+            self.assertNotEqual(pin, "0" * 64)
+            enabled = resources()
+            disabled = resources("--set-string", "editions.conventionsSha256=")
         pod = enabled["Deployment", "mcallen-editions"]["spec"]["template"]["spec"]
         web, reader = pod["containers"]
         self.assertEqual((web["name"], reader["name"]), ("web", "reader"))
@@ -292,7 +299,6 @@ class McAllenChartTests(unittest.TestCase):
             "secretName": f"mcallen-conventions-{pin[:16]}", "defaultMode": 0o440,
             "items": [{"key": "rules.json", "path": "rules.json"}],
         }})
-        disabled = resources("--set-string", "editions.conventionsSha256=")
         self.assertNotIn("conventions", str(disabled).lower())
         self.assertEqual(enabled, disabled)
 
