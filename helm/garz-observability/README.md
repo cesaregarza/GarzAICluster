@@ -45,6 +45,9 @@ Grafana answers at `https://grafana.garz.ai` and asks for a login. The old
 address, `grafana.splat.top`, still reaches the same Grafana, which sends every
 request to the same path on `serverDomain`. Each address has its own certificate.
 
+Grafana gives its own counters at `/metrics` without a login. Prometheus reads
+them inside the cluster. From outside, that path leads to the login page.
+
 ## Updating Grafana
 
 Grafana keeps its users, dashboards, data sources and public links in one SQLite

@@ -64,6 +64,15 @@ class GrafanaTests(unittest.TestCase):
         self.assertEqual({entry["secretName"]: entry["hosts"] for entry in spec["tls"]},
                          {"grafana-garz-ai-tls": ["grafana.garz.ai"], "grafana-tls": ["grafana.splat.top"]})
 
+    def test_the_metrics_page_is_closed_from_outside(self) -> None:
+        hosts = [rule["host"] for rule in self.named("Ingress", "grafana-ingress")["spec"]["rules"]]
+        closed = self.named("Ingress", "grafana-ingress-metrics")
+        self.assertEqual(closed["metadata"]["annotations"]["nginx.ingress.kubernetes.io/permanent-redirect"],
+                         "https://grafana.garz.ai/login")
+        self.assertEqual([rule["host"] for rule in closed["spec"]["rules"]], hosts)
+        for rule in closed["spec"]["rules"]:
+            self.assertEqual([(path["path"], path["pathType"]) for path in rule["http"]["paths"]], [("/metrics", "Prefix")])
+
     def test_nothing_is_downloaded_at_startup(self) -> None:
         settings = self.settings()
         self.assertEqual(settings["GF_PLUGINS_PREINSTALL_DISABLED"], "true")
