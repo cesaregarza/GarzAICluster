@@ -20,7 +20,7 @@ Use this checklist when adding a new public hostname or rolling out another DNS 
 
 - `helm/cegarza-blog/values-cegarza.yaml`: update `blog.health.hostHeader`, `blog.env.ALLOWED_HOSTS`, and `blog.env.CSRF_TRUSTED_ORIGINS` when the cegarza.com hostname changes.
 - `helm/splattop-blog/values-prod.yaml`: legacy `blog.splat.top` settings; do not reuse this release for cegarza.com.
-- `helm/splattop/values-prod.yaml`: update `monitoring.grafana.serverDomain` and `monitoring.grafana.serverRootUrl` only if the new Grafana host becomes canonical. If it should just redirect, use vanity hosts.
+- `helm/garz-observability/values-prod.yaml`: `monitoring.grafana.serverDomain` and `monitoring.grafana.serverRootUrl` name Grafana's one real address. Any other host in `monitoring.grafana.ingress.hosts` is sent to the same path there by Grafana itself.
 - `helm/garz-ai`: serves FastAPI-backed garz.ai pages, including JustFlip/Habit Taper legal pages at `justflip.garz.ai` and `habit-taper.garz.ai`.
 - Citrus (new): DNS is outside Cloudflare for this cluster, so update app ingress and application settings only (do not change `external-dns` filters) and provision the following records manually:
   - `citrus-grace.com` A 143.244.222.41

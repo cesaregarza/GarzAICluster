@@ -165,7 +165,7 @@ monitoring:
     replicas: 1
     image:
       repository: grafana/grafana
-      tag: 10.4.3
+      tag: 12.4.18
       pullPolicy: IfNotPresent
     service:
       type: ClusterIP
@@ -184,9 +184,10 @@ monitoring:
       password: admin
     serverDomain: ""
     serverRootUrl: ""
-    plugins: []
     auth:
       anonymous: false
+      # Whether a dashboard shared as public opens without a login.
+      publicDashboards: true
     metrics:
       enabled: true
     ingress:
@@ -194,6 +195,7 @@ monitoring:
       nameOverride: ""
       className: nginx
       annotations: {}
+      # A host can name its own certificate in tlsSecretName. Without one it uses tls.secretName.
       hosts: []
       tls:
         enabled: false
@@ -234,9 +236,10 @@ monitoring:
       size: 5Gi
       storageClass: ""
     resources:
+      # Grafana 12 holds about 280 MiB when idle, twice what version 10 did.
       requests:
         cpu: 100m
-        memory: 256Mi
+        memory: 320Mi
       limits:
         cpu: 500m
         memory: 512Mi

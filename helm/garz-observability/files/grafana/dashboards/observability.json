@@ -1,7 +1,7 @@
 {
   "uid": "hot-paths-snapshots",
   "title": "Hot Paths & Snapshots",
-  "tags": ["splattop", "observability"],
+  "tags": ["splattop", "observability", "archive"],
   "schemaVersion": 39,
   "version": 1,
   "refresh": "30s",

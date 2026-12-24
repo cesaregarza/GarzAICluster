@@ -148,3 +148,14 @@ does not declare its own tag override.
 {{- end }}
 {{- $tag -}}
 {{- end }}
+
+{{/* One certificate entry for each Grafana host. */}}
+{{- define "garzObservability.grafanaTls" -}}
+{{- range .hosts }}
+{{- if .host }}
+- hosts:
+    - {{ .host }}
+  secretName: {{ default $.tls.secretName .tlsSecretName }}
+{{- end }}
+{{- end }}
+{{- end }}

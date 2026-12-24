@@ -84,8 +84,8 @@ editions:
   conventionsEvidenceSha256: "c1e5c9dbea50a63c24a57454b44db4fb10c346fbc03e8f91b5772e9e5b2456d7"
   image:
     repository: registry.digitalocean.com/sendouq/valley-table
-    digest: "sha256:27a6ec9e5b8d5b92a0cd7a14ab3787509925cef636ead22633007d33082a41da"
-    sourceRevision: "3dcaa6c113e577a07bb19988d27f8bbf6d3b6272"
+    digest: "sha256:f9b2927311a71cd78e6f228948019611cf110625dd775793ed953460d12c14ac"
+    sourceRevision: "df0cfa09c5d5f7916ac92ffbb773604120ec6245"
     pullPolicy: IfNotPresent
   reader:
     repository: registry.digitalocean.com/sendouq/valley-table

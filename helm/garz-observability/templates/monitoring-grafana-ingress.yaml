@@ -17,15 +17,9 @@ metadata:
   {{- end }}
 spec:
   ingressClassName: {{ $ingress.className }}
-  {{- if and $ingress.tls.enabled $ingress.tls.secretName }}
+  {{- if $ingress.tls.enabled }}
   tls:
-    - hosts:
-        {{- range $host := $ingress.hosts }}
-        {{- if $host.host }}
-        - {{ $host.host }}
-        {{- end }}
-        {{- end }}
-      secretName: {{ $ingress.tls.secretName }}
+    {{- include "garzObservability.grafanaTls" $ingress | trim | nindent 4 }}
   {{- end }}
   rules:
     {{- range $host := $ingress.hosts }}
@@ -58,4 +52,41 @@ spec:
           {{- end }}
       {{- end }}
     {{- end }}
+{{- if .Values.monitoring.grafana.metrics.enabled }}
+---
+# Grafana answers /metrics without a login, so that Prometheus can read it inside
+# the cluster. From outside, that path leads to the login page.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $grafanaIngressName }}-metrics
+  namespace: {{ include "garzObservability.monitoringNamespace" . }}
+  labels:
+    {{- include "garzObservability.labels" . | nindent 4 }}
+  annotations:
+    # The main Ingress owns the DNS records of these hosts.
+    external-dns.alpha.kubernetes.io/controller: manual
+    nginx.ingress.kubernetes.io/permanent-redirect: {{ printf "%s/login" (trimSuffix "/" .Values.monitoring.grafana.serverRootUrl) | quote }}
+    nginx.ingress.kubernetes.io/permanent-redirect-code: "302"
+spec:
+  ingressClassName: {{ $ingress.className }}
+  {{- if $ingress.tls.enabled }}
+  tls:
+    {{- include "garzObservability.grafanaTls" $ingress | trim | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range $host := $ingress.hosts }}
+    {{- $path := first $host.paths }}
+    - host: {{ $host.host }}
+      http:
+        paths:
+          - path: /metrics
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ default (printf "%s-%s" (include "garzObservability.fullname" $root) $path.serviceName) $path.serviceNameOverride }}
+                port:
+                  number: {{ $path.servicePort }}
+    {{- end }}
+{{- end }}
 {{- end }}

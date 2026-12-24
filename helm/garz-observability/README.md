@@ -38,3 +38,118 @@ Render locally:
 ```bash
 helm template garz-observability ./helm/garz-observability -n monitoring -f ./helm/garz-observability/values-prod.yaml
 ```
+
+## Grafana's addresses
+
+Grafana answers at `https://grafana.garz.ai` and asks for a login. The old
+address, `grafana.splat.top`, still reaches the same Grafana, which sends every
+request to the same path on `serverDomain`. Each address has its own certificate.
+
+Grafana gives its own counters at `/metrics` without a login. Prometheus reads
+them inside the cluster. From outside, that path leads to the login page.
+
+`auth.publicDashboards` is off, so a dashboard shared as public asks for a login
+too. The share itself is kept, and works again if the setting is turned on.
+
+## Dashboards
+
+The files in `files/grafana/dashboards` fill two Grafana folders:
+
+- **Archive** holds the splat.top dashboards. That site is shut down.
+- **Valley Table** holds the state of the restaurant guide's pods.
+
+Changing a file replaces whatever was edited in Grafana. The edited version stays
+in the dashboard's version history. Dashboards made by hand are never touched.
+
+After a sync that changes the Valley Table dashboard, check every panel:
+
+| Panel | `mcallen-editions` | `mcallen` |
+| --- | --- | --- |
+| Live site | Up | not shown |
+| Older copy | not shown | Ready, or Off when it is scaled to zero |
+| Restarts in the last 24 hours | counted together: 0, unless `kubectl -n garz-ai get pods` shows recent restarts | counted together |
+| Memory | solid lines for `web` and `reader`, near `kubectl -n garz-ai top pod --containers` | one solid line for `web` |
+| CPU | lines for `web` and `reader` | one line for `web` |
+
+Memory also shows each container's limit from `helm/mcallen` as a dashed line. Two
+metric names are used nowhere else in this repository, so check them first if
+something is missing:
+
+- `kube_deployment_status_replicas_available`, if one of the first two panels
+  says "No data".
+- `kube_pod_container_resource_limits`, if the dashed lines are missing.
+
+## Updating Grafana
+
+Grafana keeps its users, dashboards, data sources and public links in one SQLite
+file, `grafana.db`, on the claim `splattop-prod-grafana-storage`. A new release
+changes that file the first time it starts, so back it up first.
+
+- `garz-observability` has no automatic sync. Merging a new version changes
+  nothing live.
+- Argo ignores the number of replicas. **A sync does not start a stopped
+  Grafana.** The `start` command below does.
+- Grafana is down from step 2 to step 4. Prometheus and Alertmanager keep
+  running.
+
+The three commands are in [`scripts/grafana_volume.py`](../../scripts/grafana_volume.py).
+They need `kubectl`, Python 3 and the name of the cluster's context. Each stops at
+the first check that fails and says why.
+
+### Update
+
+1. Sign in. Write down the counts under **Administration > General > Stats and
+   license**, and one number from a PostgreSQL panel over a fixed time range,
+   such as a past month.
+2. Back up:
+
+   ```bash
+   python3 scripts/grafana_volume.py --context CONTEXT backup
+   ```
+
+   This stops Grafana, checks its database with SQLite and takes a snapshot of the
+   volume. Then it restores the snapshot to a throwaway claim and checks that the
+   database there is the same file. Go on only when it says `BACKED UP AND PROVED`.
+   It writes a receipt to the current folder. Keep that file: every step after
+   this one needs it.
+3. Sync `garz-observability` at the merged version.
+4. Start Grafana, with the image that the sync should have brought:
+
+   ```bash
+   python3 scripts/grafana_volume.py --context CONTEXT start RECEIPT grafana/grafana:12.4.18
+   ```
+
+   This refuses if the Deployment has any other image, if a helper pod is still
+   there, or if the database is not the one in the receipt.
+5. Run the checks below.
+
+To give up before the sync, use `start` with the old image. If `backup` itself
+stops, nothing has changed, and it prints the command that brings Grafana back.
+
+### Check
+
+- `/login` opens, and `/api/search` without a login answers 401.
+- `/api/health` names the new version.
+- The counts and the PostgreSQL number from step 1 are the same.
+- A dashboard that reads Prometheus shows data.
+
+### Roll back
+
+Anything changed in Grafana since the backup is lost. The updated volume is never
+written to, so it stays as it is.
+
+1. Make a new claim from the snapshot. `NAME` is any name that is not taken:
+
+   ```bash
+   python3 scripts/grafana_volume.py --context CONTEXT restore RECEIPT --new-claim NAME
+   ```
+
+   This stops Grafana, makes the claim and checks that the database there is the
+   one in the receipt. If it is cut off, run it again with another name.
+2. In one change, revert the version and set `claimName` in
+   `templates/grafana-deployment.yaml` to `NAME`. Merge it and sync.
+3. Use `start` with the receipt and the old image, and repeat the checks. It
+   refuses the old volume, because the new version has changed the database there.
+
+Each backup leaves a snapshot named `grafana-backup-…`. It is the only way back, so
+delete it only once the update has settled.
