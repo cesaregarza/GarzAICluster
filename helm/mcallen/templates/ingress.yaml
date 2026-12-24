@@ -19,7 +19,7 @@ spec:
       http:
         paths:
           # Keep the internal readiness response out of the public route.
-          {{- $exact := list "/" "/privacy" "/terms" "/healthz" "/mcp" "/app.js" "/list.js" "/style.css" "/base.css" "/place.css" "/favicon.svg" "/geist.woff2" "/geist-vietnamese.woff2" "/geist-mono.woff2" }}
+          {{- $exact := list "/" "/privacy" "/terms" "/healthz" "/mcp" "/app.js" "/list.js" "/style.css" "/base.css" "/place.css" "/favicon.svg" "/geist.woff2" "/geist-vietnamese.woff2" "/geist-mono.woff2" "/share.png" "/apple-touch-icon.png" "/sitemap.xml" }}
           {{- range $path := concat $exact (list "/api" "/assets" "/place") }}
           - path: {{ $path | quote }}
             pathType: {{ ternary "Exact" "Prefix" (has $path $exact) }}
