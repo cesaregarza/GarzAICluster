@@ -154,8 +154,8 @@ tests:
         exp_samples:
           - {labels: 'site:valley_table_copies_ready:count', value: 2}
           - {labels: 'site:valley_table_copies_unread:count', value: 1}
-      # The tile Edition served has a second number only while a copy with visitors serves an older one.
-      - expr: &oldest 'min(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"} and on (pod) kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1) < max(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"})'
+      # The tile Guide served has a second number of one kind only while a copy with visitors serves an older one.
+      - expr: &oldest 'min(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"} and on (pod) kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-(editions|tables)-.*",condition="true"} == 1) < max(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"})'
         eval_time: 5m
         exp_samples: []
       - expr: *oldest

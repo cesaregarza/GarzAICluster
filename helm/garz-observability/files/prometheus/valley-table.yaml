@@ -1,9 +1,15 @@
 # Records for the Valley Table dashboards and alerts, and the alerts themselves.
+#
+# The site is one of two deployments, or both while the visitors move from one to the other. mcallen-editions takes in whole
+# editions of the guide, and mcallen-tables reads the restaurants from the database's tables and counts approved changes. The
+# rules read the names of both. The two counts have nothing to do with each other, so each is only compared with its own kind.
+# Nothing here knows which deployment the visitors reach, so a ready copy of either counts.
 groups:
   - name: valley-table-recording
     interval: 15s
-    # This repository's limit for one record. The site has 11 kinds of page here, fixed in its code, so 20 leaves room.
-    # Above it Prometheus drops the whole record: its charts go empty, and PrometheusRuleEvaluationFailures alerts.
+    # This repository's limit for one record. Each site has 11 kinds of page here, fixed in its code, and both together have
+    # 12, so 20 leaves room. Above it Prometheus drops the whole record: its charts go empty, and
+    # PrometheusRuleEvaluationFailures alerts.
     limit: 20
     rules:
       # Every release starts about 460 new series, so adding up two weeks of them takes too long while a dashboard opens.
@@ -27,15 +33,23 @@ groups:
       # name, because a maximum over all copies lets a healthy one hide another. They are 0 only when that is certain. No
       # value means that nobody knows, and that alerts too.
 
-      # The copies whose whole page Prometheus has just read. The page answered now, with both edition numbers and with the
-      # site's own count of numbers that it couldn't give. That count stood still for five minutes.
+      # The copies whose whole page Prometheus has just read. The page answered now, with what the copy serves, the newest it
+      # knows of, and the site's own count of numbers that it couldn't give. That count stood still for five minutes.
       - record: pod:valley_table_page_read:whole
         expr: |
-          max by (pod) (up{job="kubernetes-pods",namespace="garz-ai",pod=~"mcallen-editions-.*"}) == 1
+          max by (pod) (up{job="kubernetes-pods",namespace="garz-ai",pod=~"mcallen-(editions|tables)-.*"}) == 1
             and on (pod)
-          valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai"}
+          (
+            valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai"}
+              or
+            valley_table_changes_saved{job="kubernetes-pods",namespace="garz-ai"}
+          )
             and on (pod)
-          valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"}
+          (
+            valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"}
+              or
+            valley_table_changes_served{job="kubernetes-pods",namespace="garz-ai"}
+          )
             and on (pod)
           valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",kind="metrics"}
             and on (pod)
@@ -48,19 +62,20 @@ groups:
           count(kube_deployment_status_replicas_available{job="kube-state-metrics"})
             unless on ()
           (
-            up{job="kubernetes-pods",namespace="garz-ai",pod=~"mcallen-editions-.*"}
+            up{job="kubernetes-pods",namespace="garz-ai",pod=~"mcallen-(editions|tables)-.*"}
               unless on (pod)
-            kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"}
+            kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-(editions|tables)-.*",condition="true"}
           )
 
-      # The copies that are ready for visitors. The cluster counts them twice, by their names and for the deployment. Either
+      # The copies that are ready for visitors. The cluster counts them twice, by their names and for the deployments. Either
       # count can lag, so the larger one holds. If a complete report has neither, the site was taken away, and that is 0 too.
+      # The sum keeps a label, because `or` would drop it if both counts had none.
       - record: site:valley_table_copies_ready:count
         expr: |
           max(
-            count(kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1)
+            count(kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-(editions|tables)-.*",condition="true"} == 1)
               or
-            sum by (deployment) (kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"})
+            sum by (namespace) (kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment=~"mcallen-(editions|tables)"})
           )
             or on ()
           0 * site:valley_table_cluster_report:complete
@@ -71,7 +86,7 @@ groups:
           site:valley_table_copies_ready:count
             - (
               count(
-                kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1
+                kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-(editions|tables)-.*",condition="true"} == 1
                   and on (pod)
                 pod:valley_table_page_read:whole
               )
@@ -81,13 +96,18 @@ groups:
             and on ()
           site:valley_table_cluster_report:complete
 
-      # The ready copies that give visitors an older edition than the newest one that reached any copy, or that name a reason
-      # why they can't serve it. So a copy that never heard of the new edition counts too. It is 0 only when there is a ready
-      # copy and every one was read whole.
+      # The ready copies that have trouble with the newest guide. A copy counts if it serves an older edition, or fewer
+      # changes, than the newest number that reached any copy of its site. So one that never heard of the new edition counts
+      # too. It also counts if it names a problem, whatever that is. It is 0 only when there is a ready copy and every one
+      # was read whole.
+      # The last two are for the site with tables. It goes on with the older version of a restaurant whose newest one it can't
+      # serve, and calls the change served. And it only learns of a change by looking at the tables, every few seconds. If it
+      # stopped looking, both its numbers would stand still and look fine. It gives up on a look after a minute, so two
+      # minutes without one is not just a slow database.
       - record: site:valley_table_copies_behind:count
         expr: |
           count(
-            kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1
+            kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-(editions|tables)-.*",condition="true"} == 1
               and on (pod)
             (
               valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"}
@@ -95,13 +115,37 @@ groups:
               max(valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai"})
                 or on (pod)
               max by (pod) (valley_table_edition_problem{job="kubernetes-pods",namespace="garz-ai"}) == 1
+                or on (pod)
+              valley_table_changes_served{job="kubernetes-pods",namespace="garz-ai"}
+                < on () group_left ()
+              max(valley_table_changes_saved{job="kubernetes-pods",namespace="garz-ai"})
+                or on (pod)
+              max by (pod) (valley_table_update_problem{job="kubernetes-pods",namespace="garz-ai"}) == 1
+                or on (pod)
+              valley_table_places_held_back{job="kubernetes-pods",namespace="garz-ai"} > 0
+                or on (pod)
+              time() - valley_table_database_last_read_timestamp_seconds{job="kubernetes-pods",namespace="garz-ai"} > 120
             )
           )
             or on ()
           0 * (
             site:valley_table_copies_unread:count == 0
               and on ()
-            count(kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1)
+            count(kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-(editions|tables)-.*",condition="true"} == 1)
+          )
+
+      # The problems that ready copies name, for the text of the alert. A copy that waits for its first guide names one too,
+      # but no visitor reaches it. The names come from the site's code, so no rule lists them.
+      - record: reason:valley_table_problem:max
+        expr: |
+          max by (reason) (
+            (
+              valley_table_edition_problem{job="kubernetes-pods",namespace="garz-ai"}
+                or
+              valley_table_update_problem{job="kubernetes-pods",namespace="garz-ai"}
+            ) == 1
+              and on (pod)
+            kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-(editions|tables)-.*",condition="true"} == 1
           )
 
   # An old guide is not a fault: a check that finds nothing new to publish is a good result. No alert here looks at
@@ -126,9 +170,9 @@ groups:
         # fault, and a 501 for a bot's odd request is not. A guide that won't load is retried every few seconds and has
         # its own alert below.
         expr: |
-          round(sum(increase(valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",kind!~"guide_load|metrics"}[15m]))) >= 5
+          round(sum(increase(valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",kind!~"guide_load|load|metrics"}[15m]))) >= 5
             and
-          sum(increase(valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",kind!~"guide_load|metrics"}[15m]))
+          sum(increase(valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",kind!~"guide_load|load|metrics"}[15m]))
             > 0.05 *
           sum(increase(valley_table_requests_total{job="kubernetes-pods",namespace="garz-ai",route!="health"}[15m]))
         for: 5m
@@ -141,15 +185,21 @@ groups:
           dashboard: https://grafana.garz.ai/d/valley-table-traffic
 
       - alert: ValleyTableEditionNotServed
-        # The site picks up a new edition within seconds of its arrival, so 5 minutes is a fault.
+        # Either site picks up something new within seconds, so 5 minutes is a fault. The site also names problems that leave
+        # the newest guide served, such as a feature that is off, so the text claims no more than all of them have in common.
+        # Only one of the sites has editions, but the name stays, because what the alert did before is stored under it.
         expr: site:valley_table_copies_behind:count > 0
         for: 5m
         labels:
           severity: warning
           service: valley-table
         annotations:
-          summary: A copy of Valley Table doesn't serve the newest edition
-          description: For 5 minutes at least one copy of the site has served an older edition than the newest one, or only the guide built into it. Some visitors may see older facts.
+          summary: A copy of Valley Table has trouble with the newest guide
+          description: >-
+            For 5 minutes at least one copy of the site has served an older guide than the newest one, held back the newest
+            version of a restaurant, stopped looking for changes, or named a problem. Problems named now:
+            {{ range $i, $named := query "reason:valley_table_problem:max" | sortByLabel "reason" }}{{ if $i }}, {{ end }}{{ $named.Labels.reason }}{{ else }}none{{ end }}.
+            Some visitors may see older facts or miss a feature.
           dashboard: https://grafana.garz.ai/d/valley-table-guide
 
       - alert: ValleyTablePaidFeatureNearLimit
@@ -169,7 +219,7 @@ groups:
           dashboard: https://grafana.garz.ai/d/valley-table-paid
 
       - alert: ValleyTableNumbersMissing
-        # The alerts above only know what Prometheus can read: each copy's own page for errors, editions and paid calls,
+        # The alerts above only know what Prometheus can read: each copy's own page for errors, the guide and paid calls,
         # and the cluster's report for the site being down. The second half is for when nobody knows how many copies were
         # read, because a part of that report is missing.
         expr: |

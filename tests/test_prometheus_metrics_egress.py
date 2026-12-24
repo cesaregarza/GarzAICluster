@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -8,6 +9,9 @@ from ruamel.yaml import YAML
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from valley_table_names import EDITIONS, TABLES  # noqa: E402
 
 
 def pod_labels(chart: str, deployment: str) -> dict[str, str]:
@@ -66,14 +70,19 @@ class PrometheusMetricsEgressTests(unittest.TestCase):
             }, [{"protocol": "TCP", "port": 9090}])])
 
     def test_the_restaurant_guides_live_pods_and_no_others_are_read(self) -> None:
+        pods = {deployment: pod_labels("mcallen", deployment) for deployment in ("mcallen", EDITIONS)}
+        # The site with tables is off in its chart, so its labels are written out here.
+        pods[TABLES] = {"app.kubernetes.io/name": TABLES, "app.kubernetes.io/component": "web"}
         policy = next(doc for doc in self.production if doc["metadata"]["name"] == "prometheus-ingress-egress")
-        rules = [rule for rule in policy["spec"]["egress"] if "garz-ai" in str(rule.get("to"))]
-        self.assertEqual([rule["ports"] for rule in rules], [[{"protocol": "TCP", "port": 9109}]])
-        [[peer]] = [rule["to"] for rule in rules]
-        self.assertEqual(peer["namespaceSelector"], {"matchLabels": {"kubernetes.io/metadata.name": "garz-ai"}})
-        wanted = peer["podSelector"]["matchLabels"].items()
-        self.assertLessEqual(wanted, pod_labels("mcallen", "mcallen-editions").items())
-        self.assertFalse(wanted <= pod_labels("mcallen", "mcallen").items())
+        read = []
+        for rule in policy["spec"]["egress"]:
+            if "garz-ai" in str(rule.get("to")):
+                self.assertEqual(rule["ports"], [{"protocol": "TCP", "port": 9109}])
+                [peer] = rule["to"]
+                self.assertEqual(peer["namespaceSelector"], {"matchLabels": {"kubernetes.io/metadata.name": "garz-ai"}})
+                wanted = peer["podSelector"]["matchLabels"].items()
+                read.append([deployment for deployment, labels in pods.items() if wanted <= labels.items()])
+        self.assertEqual(read, [[EDITIONS], [TABLES]])
 
     def test_node_metrics_allow_only_prometheus_to_node_metrics_port(self) -> None:
         policy = next(doc for doc in self.production if doc["metadata"]["name"] == "prometheus-egress-node-metrics")

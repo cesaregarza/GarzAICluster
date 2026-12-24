@@ -56,7 +56,7 @@
       "id": 2,
       "type": "stat",
       "title": "Site numbers",
-      "description": "Not all read means the alerts on errors, editions and paid calls miss at least one ready copy: check its metrics port and the network rule for it.",
+      "description": "Not all read means the alerts on errors, the guide and paid calls miss at least one ready copy: check its metrics port and the network rule for it.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 6, "y": 0},
       "fieldConfig": {
@@ -171,7 +171,7 @@
                     "options": {
                       "ValleyTableDown": {"text": "The site is down", "index": 0},
                       "ValleyTableErrors": {"text": "Too many errors", "index": 1},
-                      "ValleyTableEditionNotServed": {"text": "Edition not served", "index": 2},
+                      "ValleyTableEditionNotServed": {"text": "Trouble with the guide", "index": 2},
                       "ValleyTablePaidFeatureNearLimit": {"text": "Paid limit near", "index": 3},
                       "ValleyTableNumbersMissing": {"text": "Numbers can't be read", "index": 4}
                     }
@@ -252,7 +252,7 @@
       "gridPos": {"h": 10, "w": 12, "x": 12, "y": 3},
       "options": {
         "mode": "markdown",
-        "content": "- **The site is down** The cluster reports no ready copy. With **Numbers can't be read** on too, the site may still be up. [Running copies](/d/valley-table-copies?${__url_time_range})\n- **Too many errors** At least 5 faults in 15 minutes, and over about 5% of requests. [Traffic and speed](/d/valley-table-traffic?${__url_time_range})\n- **Edition not served** A copy has served an older edition for 5 minutes. An old guide alone never alerts. [Guide data](/d/valley-table-guide?${__url_time_range})\n- **Paid limit near** One copy has made 80% of its calls for a day. At 100% it stops them for a while. [Paid features](/d/valley-table-paid?${__url_time_range})\n- **Numbers can't be read** A ready copy or the cluster was not read. Don't trust the other alerts until this clears. The second timeline below shows what is missing."
+        "content": "- **The site is down** The cluster reports no ready copy. With **Numbers can't be read** on too, the site may still be up. [Running copies](/d/valley-table-copies?${__url_time_range})\n- **Too many errors** At least 5 faults in 15 minutes, and over about 5% of requests. [Traffic and speed](/d/valley-table-traffic?${__url_time_range})\n- **Trouble with the guide** For 5 minutes a copy has served an older guide than the newest one, held back a place, stopped looking for changes or named a problem. The alert's text names it. An old guide alone never alerts. [Guide data](/d/valley-table-guide?${__url_time_range})\n- **Paid limit near** One copy has made 80% of its calls for a day. At 100% it stops them for a while. [Paid features](/d/valley-table-paid?${__url_time_range})\n- **Numbers can't be read** A ready copy or the cluster was not read. Don't trust the other alerts until this clears. The second timeline below shows what is missing."
       }
     },
     {
@@ -301,7 +301,7 @@
         {
           "refId": "C",
           "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableEditionNotServed\",alertstate=\"firing\"}[$__interval])) or 0 * max(max_over_time(up{job=\"prometheus\"}[$__interval]))",
-          "legendFormat": "Edition not served"
+          "legendFormat": "Trouble with the guide"
         },
         {
           "refId": "D",

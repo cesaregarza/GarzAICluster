@@ -10,6 +10,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from valley_table_names import EDITIONS, TABLES, on_tables
+
 CONFIG_TEMPLATE = "templates/monitoring-prometheus-configmap.yaml"
 RULES_TEMPLATE = "templates/monitoring-prometheus-rules-configmap.yaml"
 DEFAULT_CHART_DIR = "helm/garz-observability"
@@ -191,9 +193,23 @@ def load_rule_test_files(chart_dir: str) -> dict[str, str]:
     if not tests_dir.is_dir():
         return {}
 
-    return {
+    tests = {
         path.name: path.read_text(encoding="utf-8")
         for path in sorted(tests_dir.glob(RULE_TEST_PATTERN))
+    }
+    return tests | valley_table_tests_on_tables(tests)
+
+
+def valley_table_tests_on_tables(tests: dict[str, str]) -> dict[str, str]:
+    """The tests written for Valley Table's site with editions, for the site with tables.
+
+    The rules must give both sites the same answers, so nothing but the names differs. A test that
+    has the second site in it already is left as it is.
+    """
+    return {
+        f"on-tables.{name}": on_tables(text)
+        for name, text in tests.items()
+        if EDITIONS in text and TABLES not in text
     }
 
 

@@ -1,7 +1,7 @@
 {
   "uid": "valley-table-guide",
   "title": "Guide data",
-  "description": "Which edition of the guide visitors get, and what it is missing. Numbers go back 15 days, because Prometheus keeps no more.",
+  "description": "Which guide visitors get, and what it is missing. Numbers go back 15 days, because Prometheus keeps no more.",
   "tags": ["valley-table"],
   "schemaVersion": 39,
   "version": 1,
@@ -22,36 +22,59 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Edition served",
-      "description": "Two numbers for more than a few minutes are a fault, because then visitors get different editions: Editions shows since when. Built-in guide means that a copy has no published edition.",
+      "title": "Guide served",
+      "description": "Two numbers of one kind for more than a few minutes are a fault, because then visitors get different guides: Guide versions shows since when. The site counts either its editions or the approved changes in its tables. Built-in guide means that a copy has no published edition.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 0, "y": 0},
       "fieldConfig": {
         "defaults": {
           "noValue": "No data",
-          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}, {"color": "text", "value": 0}]},
-          "mappings": [{"type": "value", "options": {"0": {"text": "Built-in guide", "color": "red", "index": 0}}}]
+          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}, {"color": "text", "value": 0}]}
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {"id": "byRegexp", "options": "/^Edition/"},
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [{"type": "value", "options": {"0": {"text": "Built-in guide", "color": "red", "index": 0}}}]
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "colorMode": "value",
         "graphMode": "none",
-        "textMode": "auto",
+        "textMode": "value_and_name",
         "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
       },
       "targets": [
         {
           "refId": "A",
           "expr": "max(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
-          "legendFormat": "Newest",
+          "legendFormat": "Edition",
           "instant": true,
           "range": false
         },
         {
           "refId": "B",
-          "expr": "min(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"} and on (pod) kube_pod_status_ready{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-editions-.*\",condition=\"true\"} == 1) < max(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
-          "legendFormat": "Oldest",
+          "expr": "min(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"} and on (pod) kube_pod_status_ready{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-(editions|tables)-.*\",condition=\"true\"} == 1) < max(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
+          "legendFormat": "Edition, oldest copy",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "C",
+          "expr": "max(valley_table_changes_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
+          "legendFormat": "Approved changes",
+          "instant": true,
+          "range": false
+        },
+        {
+          "refId": "D",
+          "expr": "min(valley_table_changes_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"} and on (pod) kube_pod_status_ready{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-(editions|tables)-.*\",condition=\"true\"} == 1) < max(valley_table_changes_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
+          "legendFormat": "Approved changes, oldest copy",
           "instant": true,
           "range": false
         }
@@ -60,8 +83,8 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Copies up to date",
-      "description": "No for more than a few minutes is a fault, because a copy serves an older edition: the two charts below show since when and why. Not known means that not every ready copy was read: look at Alerts.",
+      "title": "Guide in order",
+      "description": "No for more than a few minutes is a fault, because a copy serves an older guide or names a problem: the two charts below show since when and why. Not known means that not every ready copy was read: look at Alerts.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 6, "y": 0},
       "fieldConfig": {
@@ -90,7 +113,7 @@
       "id": 3,
       "type": "stat",
       "title": "Guide's age in days",
-      "description": "Old is not a fault, because a check that finds nothing new is a good result: only an edition that isn't served is.",
+      "description": "Old is not a fault, because a check that finds nothing new is a good result: only a newer guide that isn't served is.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0},
       "fieldConfig": {"defaults": {"noValue": "No data", "decimals": 0}, "overrides": []},
@@ -103,7 +126,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "floor((time() - max(valley_table_guide_date_timestamp_seconds{job=\"kubernetes-pods\",namespace=\"garz-ai\"})) / 86400)",
+          "expr": "floor((time() - max(valley_table_guide_date_timestamp_seconds{job=\"kubernetes-pods\",namespace=\"garz-ai\"} or valley_table_evidence_date_timestamp_seconds{job=\"kubernetes-pods\",namespace=\"garz-ai\"})) / 86400)",
           "instant": true,
           "range": false
         }
@@ -113,7 +136,7 @@
       "id": 4,
       "type": "stat",
       "title": "Places in the guide",
-      "description": "A sudden drop means places were lost in the last edition: compare it with the edition before.",
+      "description": "A sudden drop means places were lost: look at what was published just before it.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 18, "y": 0},
       "fieldConfig": {"defaults": {"noValue": "No data", "unit": "locale", "decimals": 0}, "overrides": []},
@@ -135,8 +158,8 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Editions",
-      "description": "The lines should be one: a gap means that a copy serves an older edition than the newest one that arrived, and the next chart may say why.",
+      "title": "Guide versions",
+      "description": "The lines of one kind should be one: a gap means that a copy serves an older guide than the newest one that arrived, and the next chart may say why. Editions count on the left and approved changes on the right, and neither says anything about the other.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 9, "w": 12, "x": 0, "y": 3},
       "fieldConfig": {
@@ -145,7 +168,13 @@
           "min": null,
           "color": {"mode": "palette-classic"},
           "decimals": 0,
-          "custom": {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "lineInterpolation": "stepAfter"}
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "lineInterpolation": "stepAfter",
+            "axisLabel": "Editions"
+          }
         },
         "overrides": [
           {
@@ -170,11 +199,36 @@
             ]
           },
           {
-            "matcher": {"id": "byName", "options": "Newest edition the site has"},
+            "matcher": {"id": "byName", "options": "changes saved"},
+            "properties": [
+              {"id": "displayName", "value": "Approved changes the site knows of"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#d28e05"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "changes newest"},
+            "properties": [
+              {"id": "displayName", "value": "Most approved changes served"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#9887ef"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "changes oldest"},
+            "properties": [
+              {"id": "displayName", "value": "Fewest approved changes served"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e24d8b"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byRegexp", "options": "/approved changes/i"},
+            "properties": [{"id": "custom.axisPlacement", "value": "right"}, {"id": "custom.axisLabel", "value": "Approved changes"}]
+          },
+          {
+            "matcher": {"id": "byRegexp", "options": "/the site has$|the site knows of$/"},
             "properties": [{"id": "custom.lineWidth", "value": 10}]
           },
           {
-            "matcher": {"id": "byName", "options": "Newest edition served"},
+            "matcher": {"id": "byRegexp", "options": "/^Newest edition served$|^Most /"},
             "properties": [{"id": "custom.lineWidth", "value": 6}]
           }
         ]
@@ -196,16 +250,31 @@
         },
         {
           "refId": "C",
-          "expr": "min(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"} and on (pod) kube_pod_status_ready{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-editions-.*\",condition=\"true\"} == 1)",
+          "expr": "min(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"} and on (pod) kube_pod_status_ready{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-(editions|tables)-.*\",condition=\"true\"} == 1)",
           "legendFormat": "oldest"
+        },
+        {
+          "refId": "D",
+          "expr": "max(valley_table_changes_saved{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
+          "legendFormat": "changes saved"
+        },
+        {
+          "refId": "E",
+          "expr": "max(valley_table_changes_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
+          "legendFormat": "changes newest"
+        },
+        {
+          "refId": "F",
+          "expr": "min(valley_table_changes_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"} and on (pod) kube_pod_status_ready{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-(editions|tables)-.*\",condition=\"true\"} == 1)",
+          "legendFormat": "changes oldest"
         }
       ]
     },
     {
       "id": 6,
       "type": "state-timeline",
-      "title": "Edition problems",
-      "description": "Red is a fault while it lasts: the site's log and its edition diagnostics have the details.",
+      "title": "Guide problems",
+      "description": "Red is a fault while it lasts: the site's log has the details. A copy that is still waiting for its first guide says so here too, but no visitor reaches it.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 9, "w": 12, "x": 12, "y": 3},
       "fieldConfig": {
@@ -216,7 +285,7 @@
               "type": "value",
               "options": {
                 "0": {"text": "Fine", "color": "#2c3036", "index": 0},
-                "1": {"text": "In the way", "color": "red", "index": 1}
+                "1": {"text": "Problem", "color": "red", "index": 1}
               }
             }
           ],
@@ -254,11 +323,39 @@
           },
           {
             "matcher": {"id": "byName", "options": "build-failed"},
-            "properties": [{"id": "displayName", "value": "Edition won't load"}]
+            "properties": [{"id": "displayName", "value": "New guide won't load"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "tables-unreadable"},
+            "properties": [{"id": "displayName", "value": "Tables can't be read"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "no-places"},
+            "properties": [{"id": "displayName", "value": "No places to show"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "too-many-held-back"},
+            "properties": [{"id": "displayName", "value": "Too many held back"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "vector-missing"},
+            "properties": [{"id": "displayName", "value": "Similar dishes off"}]
           },
           {
             "matcher": {"id": "byName", "options": "other"},
             "properties": [{"id": "displayName", "value": "Another problem"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "Places held back"},
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {"type": "value", "options": {"0": {"text": "Fine", "color": "#2c3036", "index": 0}}},
+                  {"type": "range", "options": {"from": 1, "to": null, "result": {"color": "red", "index": 9}}}
+                ]
+              }
+            ]
           }
         ]
       },
@@ -273,8 +370,18 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (reason) (max_over_time(valley_table_edition_problem{job=\"kubernetes-pods\",namespace=\"garz-ai\"}[$__interval]))",
+          "expr": "max by (reason) (max_over_time(valley_table_edition_problem{job=\"kubernetes-pods\",namespace=\"garz-ai\"}[$__interval]) or max_over_time(valley_table_update_problem{job=\"kubernetes-pods\",namespace=\"garz-ai\"}[$__interval]))",
           "legendFormat": "{{reason}}"
+        },
+        {
+          "refId": "B",
+          "expr": "max(max_over_time(valley_table_places_held_back{job=\"kubernetes-pods\",namespace=\"garz-ai\"}[$__interval]))",
+          "legendFormat": "Places held back"
+        },
+        {
+          "refId": "C",
+          "expr": "max(time() - valley_table_database_last_read_timestamp_seconds{job=\"kubernetes-pods\",namespace=\"garz-ai\"}) > bool 120",
+          "legendFormat": "Stopped looking for changes"
         }
       ]
     },
@@ -397,7 +504,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Places without any dish",
-      "description": "A rise after an edition means dishes were lost: compare it with the edition before. This counts places with no dish of any kind, and not the 204 more that had only an old sample dish in December 2026.",
+      "description": "A rise means dishes were lost: look at what was published just before it. This counts places with no dish of any kind, and not the 204 more that had only an old sample dish in December 2026.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 8, "x": 0, "y": 18},
       "fieldConfig": {
@@ -441,7 +548,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Places without a checked price",
-      "description": "A rise after an edition means prices were lost: compare it with the edition before. Prices count only when they come from a checked menu.",
+      "description": "A rise means prices were lost: look at what was published just before it. Prices count only when they come from a checked menu.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 8, "x": 8, "y": 18},
       "fieldConfig": {
@@ -485,7 +592,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Places without hours",
-      "description": "A rise after an edition means hours were lost: compare it with the edition before. A chain is a place whose brand has more than one location.",
+      "description": "A rise means hours were lost: look at what was published just before it. A chain is a place whose brand has more than one location.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 8, "x": 16, "y": 18},
       "fieldConfig": {

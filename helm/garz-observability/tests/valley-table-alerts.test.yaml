@@ -89,11 +89,11 @@ tests:
       - {eval_time: 14m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
       - eval_time: 16m
         alertname: ValleyTableEditionNotServed
-        exp_alerts: &notserved
+        exp_alerts: &mismatch
           - exp_labels: {severity: warning, service: valley-table}
             exp_annotations:
-              summary: A copy of Valley Table doesn't serve the newest edition
-              description: For 5 minutes at least one copy of the site has served an older edition than the newest one, or only the guide built into it. Some visitors may see older facts.
+              summary: A copy of Valley Table has trouble with the newest guide
+              description: "For 5 minutes at least one copy of the site has served an older guide than the newest one, held back the newest version of a restaurant, stopped looking for changes, or named a problem. Problems named now: hash-mismatch. Some visitors may see older facts or miss a feature."
               dashboard: https://grafana.garz.ai/d/valley-table-guide
       - {eval_time: 16m, alertname: ValleyTableErrors, exp_alerts: []}
 
@@ -108,7 +108,14 @@ tests:
       - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
         values: '7x9 8x110'
     alert_rule_test:
-      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *notserved}
+      - eval_time: 16m
+        alertname: ValleyTableEditionNotServed
+        exp_alerts: &unnamed
+          - exp_labels: {severity: warning, service: valley-table}
+            exp_annotations:
+              summary: A copy of Valley Table has trouble with the newest guide
+              description: "For 5 minutes at least one copy of the site has served an older guide than the newest one, held back the newest version of a restaurant, stopped looking for changes, or named a problem. Problems named now: none. Some visitors may see older facts or miss a feature."
+              dashboard: https://grafana.garz.ai/d/valley-table-guide
 
   - name: falling back to the guide built into the site gives the same alert when no edition is known
     interval: 1m
@@ -122,7 +129,14 @@ tests:
         values: '1x120'
     alert_rule_test:
       - {eval_time: 4m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
-      - {eval_time: 6m, alertname: ValleyTableEditionNotServed, exp_alerts: *notserved}
+      - eval_time: 6m
+        alertname: ValleyTableEditionNotServed
+        exp_alerts:
+          - exp_labels: {severity: warning, service: valley-table}
+            exp_annotations:
+              summary: A copy of Valley Table has trouble with the newest guide
+              description: "For 5 minutes at least one copy of the site has served an older guide than the newest one, held back the newest version of a restaurant, stopped looking for changes, or named a problem. Problems named now: bundled-guide. Some visitors may see older facts or miss a feature."
+              dashboard: https://grafana.garz.ai/d/valley-table-guide
 
   - name: a release that runs two copies for a while is silent
     interval: 1m
@@ -465,7 +479,7 @@ tests:
         values: '0x120'
     alert_rule_test:
       - {eval_time: 14m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
-      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *notserved}
+      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *unnamed}
       - {eval_time: 30m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
       - {eval_time: 32m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
 
@@ -489,7 +503,7 @@ tests:
         values: '0x9 1x20 0x89'
     alert_rule_test:
       - {eval_time: 14m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
-      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *notserved}
+      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *mismatch}
       - {eval_time: 32m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
 
   - name: a copy that the new edition never reached alerts too
@@ -512,7 +526,7 @@ tests:
         values: '0x120'
     alert_rule_test:
       - {eval_time: 14m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
-      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *notserved}
+      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *unnamed}
 
   - name: a copy that serves the old edition alerts only while it is ready for visitors
     interval: 1m
@@ -533,7 +547,7 @@ tests:
       - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
         values: '7x120'
     alert_rule_test:
-      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *notserved}
+      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *unnamed}
       - {eval_time: 22m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
       - {eval_time: 40m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
 

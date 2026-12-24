@@ -70,9 +70,33 @@ in the dashboard's version history. Dashboards made by hand are never touched.
 - `files/prometheus/valley-table.yaml` holds the alerts and the records.
   `tests/valley-table-*.test.yaml` try them out.
 
+**Merging a change to the pages or the rules changes nothing live.** That takes a sync of
+`garz-observability`, which has no automatic one. If the rules changed, the sync also
+restarts Prometheus. To see that it uses the new ones, open its own list and compare it
+with the file:
+
+```bash
+kubectl -n monitoring port-forward service/prometheus 9090:9090
+# then open http://localhost:9090/rules
+```
+
 To add a page, put a file with the tag `valley-table` in the folder. A sync shows it
 without a restart. A colored tile needs orange as its first threshold. Grafana takes that
 color when a value is missing, and green when there is no threshold.
+
+**The site has two deployments, and everything here reads both.** `mcallen-editions` takes
+in whole editions of the guide. `mcallen-tables` reads the restaurants from the database's
+tables and counts approved changes instead of editions. Either may run alone, and both run
+while the visitors move from one to the other, or back. Some numbers have another name on
+each. `scripts/valley_table_names.py` has the pairs.
+
+- A new query on such a number needs both names. The tests fail without the second.
+- Editions and approved changes are never compared with each other.
+- Tests for both are written once, for `mcallen-editions`. `validate_prometheus_config.py`
+  runs them again with the other names. `tests/valley-table-switch.test.yaml` has what only
+  `mcallen-tables` can do, and a whole move of the visitors and back.
+- Prometheus doesn't know which deployment the visitors reach. So a ready copy of either
+  counts as the live site.
 
 **Use the records for anything about the running copies.** Every release has two for a
 while, and a maximum over both lets a healthy copy hide the other. These records look at
@@ -82,12 +106,18 @@ each copy by its name, and the pages and the alerts both read them:
   0 the pages and the alert call the site down.
 - `site:valley_table_copies_unread:count` is how many of them didn't give Prometheus all
   their numbers.
-- `site:valley_table_copies_behind:count` is how many of them serve an older edition than
-  the newest one.
+- `site:valley_table_copies_behind:count` is how many of them have trouble with the newest
+  guide. They serve an older one, hold back the newest version of a restaurant, no longer
+  look for changes, or name a problem.
 
 They are 0 only when that is certain. When nobody knows they have no value, and then the
 alert on missing numbers fires too. `scripts/verify_valley_table_copies.py` tries every
-situation of two copies against a plain definition of all three.
+situation of two copies of one deployment against a plain definition of all three. For a
+copy of each it leaves out pages with several faults at once.
+
+The problems that ready copies name are in `reason:valley_table_problem:max`, and the alert
+puts them into its text. The site's code chooses those names, so no rule lists them. Guide
+data has a readable name for each one it knows, and shows a new one as the site calls it.
 
 **Use the records for charts of requests and response times.** Each release starts
 about 460 new series, so adding up two weeks of them takes 7 to 14 seconds for one
