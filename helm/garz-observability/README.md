@@ -84,7 +84,8 @@ each copy by its name, and the pages and the alerts both read them:
   than the newest one.
 
 Both are 0 only when that is certain. When nobody knows they have no value, and then the
-alert on missing numbers fires too.
+alert on missing numbers fires too. `scripts/verify_valley_table_copies.py` tries every
+situation of two copies against a plain definition of both.
 
 **Use the records for charts of requests and response times.** Each release starts
 about 460 new series, so adding up two weeks of them takes 7 to 14 seconds for one

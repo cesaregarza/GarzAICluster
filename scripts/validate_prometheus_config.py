@@ -18,6 +18,10 @@ DEFAULT_VALUES_FILE = "helm/garz-observability/values-prod.yaml"
 PROMTOOL_IMAGE = "prom/prometheus:v2.52.0"
 INDENT = "  "
 RULE_TEST_PATTERN = "*.test.yaml"
+# This one makes its own cases, for the records on Valley Table's running copies. They come from
+# the chart's rule file and from no values, so the check runs for the production values only.
+COPIES_CHECK = "verify_valley_table_copies.py"
+COPIES_CHECK_SECONDS = 300
 
 
 def parse_args() -> argparse.Namespace:
@@ -309,6 +313,20 @@ def run_promtool_rule_tests(
         )
 
 
+def run_copies_check() -> None:
+    """Fail when a situation differs from the plain definition, or when the check takes too long."""
+    try:
+        subprocess.run(
+            [sys.executable, str(Path(__file__).with_name(COPIES_CHECK))],
+            check=True,
+            timeout=COPIES_CHECK_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise SystemExit(
+            f"{COPIES_CHECK} was stopped after {COPIES_CHECK_SECONDS} seconds."
+        ) from None
+
+
 def main() -> None:
     args = parse_args()
     values_label = ", ".join(args.values_files)
@@ -327,6 +345,8 @@ def main() -> None:
     run_promtool_rules(rule_files)
     test_files = load_rule_test_files(args.chart_dir)
     run_promtool_rule_tests(rule_files, test_files)
+    if DEFAULT_VALUES_FILE in args.values_files:
+        run_copies_check()
 
     test_summary = f" and {len(test_files)} rule test file(s)" if test_files else ""
     print(
