@@ -50,7 +50,7 @@
         },
         {
           "refId": "B",
-          "expr": "min(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"} unless on (pod) kube_pod_status_ready{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-editions-.*\",condition=\"true\"} == 0) < max(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
+          "expr": "min(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"} and on (pod) kube_pod_status_ready{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-editions-.*\",condition=\"true\"} == 1) < max(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
           "legendFormat": "Oldest",
           "instant": true,
           "range": false
@@ -61,7 +61,7 @@
       "id": 2,
       "type": "stat",
       "title": "Copies up to date",
-      "description": "No for more than a few minutes is a fault, because a copy serves an older edition: the two charts below show since when and why. Not known means a ready copy wasn't read: look at Alerts.",
+      "description": "No for more than a few minutes is a fault, because a copy serves an older edition: the two charts below show since when and why. Not known means that not every ready copy was read: look at Alerts.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 6, "y": 0},
       "fieldConfig": {
@@ -72,11 +72,7 @@
             {"type": "value", "options": {"0": {"text": "Yes", "color": "green", "index": 0}}},
             {
               "type": "range",
-              "options": {"from": 1, "to": 9, "result": {"text": "Not known", "color": "orange", "index": 5}}
-            },
-            {
-              "type": "range",
-              "options": {"from": 10, "to": null, "result": {"text": "No", "color": "red", "index": 9}}
+              "options": {"from": 1, "to": null, "result": {"text": "No", "color": "red", "index": 9}}
             }
           ]
         },
@@ -88,14 +84,7 @@
         "textMode": "value",
         "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
       },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "10 * (site:valley_table_copies_behind:count > 0) or site:valley_table_copies_behind:count + site:valley_table_copies_unread:count",
-          "instant": true,
-          "range": false
-        }
-      ]
+      "targets": [{"refId": "A", "expr": "site:valley_table_copies_behind:count", "instant": true, "range": false}]
     },
     {
       "id": 3,
@@ -207,7 +196,7 @@
         },
         {
           "refId": "C",
-          "expr": "min(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"} unless on (pod) kube_pod_status_ready{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-editions-.*\",condition=\"true\"} == 0)",
+          "expr": "min(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"} and on (pod) kube_pod_status_ready{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-editions-.*\",condition=\"true\"} == 1)",
           "legendFormat": "oldest"
         }
       ]

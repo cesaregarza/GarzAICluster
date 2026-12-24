@@ -67,7 +67,7 @@ in the dashboard's version history. Dashboards made by hand are never touched.
 - The guide's own numbers, named `valley_table_…`, come from port 9109 of its live
   web pods. `metricsEgress` in `values-prod.yaml` lets Prometheus reach that port.
 - Memory, CPU, restarts and readiness come from the cluster.
-- `files/prometheus/valley-table.yaml` holds the alerts and four records.
+- `files/prometheus/valley-table.yaml` holds the alerts and the records.
   `tests/valley-table-*.test.yaml` try them out.
 
 To add a page, put a file with the tag `valley-table` in the folder. A sync shows it
@@ -80,8 +80,11 @@ each copy by its name, and the pages and the alerts both read them:
 
 - `site:valley_table_copies_unread:count` is how many copies are ready for visitors but
   didn't give Prometheus all their numbers.
-- `site:valley_table_copies_behind:count` is how many give visitors an older edition than
-  the newest one. It has no value when nobody knows.
+- `site:valley_table_copies_behind:count` is how many ready copies serve an older edition
+  than the newest one.
+
+Both are 0 only when that is certain. When nobody knows they have no value, and then the
+alert on missing numbers fires too.
 
 **Use the records for charts of requests and response times.** Each release starts
 about 460 new series, so adding up two weeks of them takes 7 to 14 seconds for one

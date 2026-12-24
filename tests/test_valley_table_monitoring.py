@@ -28,7 +28,6 @@ MONITORING = {
 COPY_RECORDS = {
     "site:valley_table_copies_unread:count": {
         "ValleyTableNumbersMissing", "Alerts / Site numbers", "Alerts / What Prometheus could read",
-        "Valley Table / Copies up to date", "Guide data / Copies up to date",
     },
     "site:valley_table_copies_behind:count": {
         "ValleyTableEditionNotServed", "Valley Table / Copies up to date", "Guide data / Copies up to date",
@@ -126,15 +125,15 @@ class ValleyTableMonitoringTests(unittest.TestCase):
     def test_the_tiles_about_copies_ask_what_the_record_tests_try(self) -> None:
         [case] = [case for case in YAML(typ="safe").load(CHART / "tests" / "valley-table-recording.test.yaml")["tests"] if "what the pages make" in case["name"]]
         tried = {check["expr"] for check in case["promql_expr_test"] if "__name__" not in check["expr"]}
-        self.assertEqual(len(tried), 3)
+        self.assertEqual(len(tried), 2)
         self.assertLessEqual(tried, {target["expr"] for _, target in self.queries()})
 
     def test_no_tile_takes_missing_numbers_for_good_news(self) -> None:
-        newest = {0: "Yes", 1: "Not known", 2: "Not known", 10: "No", 20: "No", None: "Not known"}
+        newest = {0: "Yes", 1: "No", 2: "No", 10: "No", None: "Not known"}
         for page, title, words in (
             ("valley-table", "Copies up to date", newest),
             ("valley-table-guide", "Copies up to date", newest),
-            ("valley-table-alerts", "Site numbers", {0: "All read", 1: "Not all read", 2: "Not all read", None: "Not known"}),
+            ("valley-table-alerts", "Site numbers", {0: "All read", 1: "Not all read", 10: "Not all read", None: "Not known"}),
             ("valley-table-alerts", "Cluster report", {0: "Not read", 1: "Read", None: "No data"}),
         ):
             [tile] = [panel for panel in self.pages[page]["panels"] if panel["title"] == title]

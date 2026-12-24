@@ -94,7 +94,7 @@
       "id": 3,
       "type": "stat",
       "title": "Copies up to date",
-      "description": "No means a copy serves an older edition, so some visitors may see older facts. Not known means a ready copy wasn't read. Guide data and Alerts say more.",
+      "description": "No means a copy serves an older edition, so some visitors may see older facts. Not known means that not every ready copy was read. Guide data and Alerts say more.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0},
       "fieldConfig": {
@@ -105,11 +105,7 @@
             {"type": "value", "options": {"0": {"text": "Yes", "color": "green", "index": 0}}},
             {
               "type": "range",
-              "options": {"from": 1, "to": 9, "result": {"text": "Not known", "color": "orange", "index": 5}}
-            },
-            {
-              "type": "range",
-              "options": {"from": 10, "to": null, "result": {"text": "No", "color": "red", "index": 9}}
+              "options": {"from": 1, "to": null, "result": {"text": "No", "color": "red", "index": 9}}
             }
           ],
           "links": [{"title": "Open Guide data", "url": "/d/valley-table-guide?${__url_time_range}"}]
@@ -122,14 +118,7 @@
         "textMode": "value",
         "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
       },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "10 * (site:valley_table_copies_behind:count > 0) or site:valley_table_copies_behind:count + site:valley_table_copies_unread:count",
-          "instant": true,
-          "range": false
-        }
-      ]
+      "targets": [{"refId": "A", "expr": "site:valley_table_copies_behind:count", "instant": true, "range": false}]
     },
     {
       "id": 4,
