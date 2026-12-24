@@ -88,139 +88,43 @@ changes that file the first time it starts, so back it up first.
 - `garz-observability` has no automatic sync. Merging a new version changes
   nothing live.
 - Argo ignores the number of replicas. **A sync does not start a stopped
-  Grafana.** You start it yourself.
-- Grafana is down from step 2 to step 6, because the file has to be at rest.
-  Prometheus and Alertmanager keep running.
+  Grafana.** The `start` command below does.
+- Grafana is down from step 2 to step 4. Prometheus and Alertmanager keep
+  running.
 
-Run everything in one shell, starting with this:
+The three commands are in [`scripts/grafana_volume.py`](../../scripts/grafana_volume.py).
+They need `kubectl`, Python 3 and the name of the cluster's context. Each stops at
+the first check that fails and says why.
 
-```bash
-VERSION=12.4.18         # the version you are installing
-BACKUP=before-$VERSION  # a new name for every backup
-
-# on_volume COMMAND [CLAIM] runs one command on a claim and removes its pod.
-on_volume() {
-  kubectl create -f - <<EOF || return
-apiVersion: v1
-kind: Pod
-metadata:
-  name: grafana-volume
-  namespace: monitoring
-spec:
-  restartPolicy: Never
-  nodeSelector:
-    doks.digitalocean.com/node-pool: pool-garz-ai
-  securityContext:
-    runAsNonRoot: true
-    runAsUser: 472
-    runAsGroup: 472
-    fsGroup: 472
-    seccompProfile:
-      type: RuntimeDefault
-  containers:
-    - name: shell
-      image: grafana/grafana:$VERSION
-      workingDir: /var/lib/grafana
-      command: ["sh", "-c", "$1"]
-      securityContext:
-        allowPrivilegeEscalation: false
-        capabilities:
-          drop: ["ALL"]
-      volumeMounts:
-        - name: storage
-          mountPath: /var/lib/grafana
-  volumes:
-    - name: storage
-      persistentVolumeClaim:
-        claimName: ${2:-splattop-prod-grafana-storage}
-EOF
-  kubectl -n monitoring wait pod/grafana-volume --timeout=180s \
-    --for=jsonpath='{.status.phase}'=Succeeded
-  local result=$?
-  kubectl -n monitoring logs grafana-volume
-  kubectl -n monitoring delete pod grafana-volume
-  [ $result = 0 ] && echo "DONE" || { echo "FAILED, stop here"; return 1; }
-}
-```
-
-### Back up and update
+### Update
 
 1. Sign in. Write down the counts under **Administration > General > Stats and
    license**, and one number from a PostgreSQL panel over a fixed time range,
    such as a past month.
-
-2. Stop Grafana:
-
-   ```bash
-   kubectl -n monitoring scale deployment/splattop-prod-grafana --replicas=0
-   kubectl -n monitoring wait pod --for=delete --timeout=120s \
-     -l app.kubernetes.io/instance=splattop-prod,app.kubernetes.io/component=grafana
-   ```
-
-3. Snapshot the volume. This copy survives the loss of the volume:
+2. Back up:
 
    ```bash
-   kubectl create -f - <<EOF
-   apiVersion: snapshot.storage.k8s.io/v1
-   kind: VolumeSnapshot
-   metadata:
-     name: grafana-$BACKUP
-     namespace: monitoring
-   spec:
-     volumeSnapshotClassName: do-block-storage
-     source:
-       persistentVolumeClaimName: splattop-prod-grafana-storage
-   EOF
-   kubectl -n monitoring wait volumesnapshot/grafana-$BACKUP --timeout=300s \
-     --for=jsonpath='{.status.readyToUse}'=true
+   python3 scripts/grafana_volume.py --context CONTEXT backup
    ```
 
-4. Copy the file beside itself, and write down its checksum. This fails if
-   Grafana left a journal behind or if the backup already exists:
+   This stops Grafana, checks its database with SQLite and takes a snapshot of the
+   volume. Then it restores the snapshot to a throwaway claim and checks that the
+   database there is the same file. Go on only when it says `BACKED UP AND PROVED`.
+   It writes a receipt to the current folder. Keep that file: every step after
+   this one needs it.
+3. Sync `garz-observability` at the merged version.
+4. Start Grafana, with the image that the sync should have brought:
 
    ```bash
-   on_volume "df -h . && ls -l && [ ! -e grafana.db-journal ] && [ ! -e grafana.db-wal ] \
-     && [ ! -e grafana.db.$BACKUP ] && cp -p grafana.db grafana.db.$BACKUP \
-     && sha256sum grafana.db grafana.db.$BACKUP"
+   python3 scripts/grafana_volume.py --context CONTEXT start RECEIPT grafana/grafana:12.4.18
    ```
 
-5. Sync `garz-observability` at the merged version. If anything above failed,
-   skip this step: step 6 then brings the old version back.
+   This refuses if the Deployment has any other image, if a helper pod is still
+   there, or if the database is not the one in the receipt.
+5. Run the checks below.
 
-6. Start Grafana. The first command must say that the pod is not found:
-
-   ```bash
-   kubectl -n monitoring get pod grafana-volume
-   kubectl -n monitoring scale deployment/splattop-prod-grafana --replicas=1
-   kubectl -n monitoring rollout status deployment/splattop-prod-grafana --timeout=300s
-   ```
-
-7. Run the checks below.
-
-8. Prove the snapshot on a throwaway claim. The checksum must be the one from
-   step 4:
-
-   ```bash
-   kubectl create -f - <<EOF
-   apiVersion: v1
-   kind: PersistentVolumeClaim
-   metadata:
-     name: grafana-snapshot-test
-     namespace: monitoring
-   spec:
-     storageClassName: do-block-storage
-     accessModes: ["ReadWriteOnce"]
-     resources:
-       requests:
-         storage: 5Gi
-     dataSource:
-       apiGroup: snapshot.storage.k8s.io
-       kind: VolumeSnapshot
-       name: grafana-$BACKUP
-   EOF
-   on_volume "sha256sum grafana.db" grafana-snapshot-test
-   kubectl -n monitoring delete pvc grafana-snapshot-test
-   ```
+To give up before the sync, use `start` with the old image. If `backup` itself
+stops, nothing has changed, and it prints the command that brings Grafana back.
 
 ### Check
 
@@ -231,20 +135,21 @@ EOF
 
 ### Roll back
 
-1. Revert the version change in Git and merge it, but do not sync yet.
-2. Stop Grafana as in step 2 above.
-3. Put the backup back. Anything changed in Grafana since the backup is lost. The
-   updated file is kept in a folder beside it:
+Anything changed in Grafana since the backup is lost. The updated volume is never
+written to, so it stays as it is.
+
+1. Make a new claim from the snapshot. `NAME` is any name that is not taken:
 
    ```bash
-   on_volume "mkdir replaced-$BACKUP && mv grafana.db replaced-$BACKUP/ \
-     && (mv grafana.db-* replaced-$BACKUP/ 2>/dev/null || true) \
-     && cp -p grafana.db.$BACKUP grafana.db && sha256sum grafana.db grafana.db.$BACKUP"
+   python3 scripts/grafana_volume.py --context CONTEXT restore RECEIPT --new-claim NAME
    ```
 
-4. Sync, start Grafana as in step 6 above, and repeat the checks.
+   This stops Grafana, makes the claim and checks that the database there is the
+   one in the receipt. If it is cut off, run it again with another name.
+2. In one change, revert the version and set `claimName` in
+   `templates/grafana-deployment.yaml` to `NAME`. Merge it and sync.
+3. Use `start` with the receipt and the old image, and repeat the checks. It
+   refuses the old volume, because the new version has changed the database there.
 
-If the volume itself is damaged, do not write to it. Create a claim that stays
-from the snapshot, as in step 8 above but with the class
-`do-block-storage-retain`, and set `claimName` in
-`templates/grafana-deployment.yaml` to its name.
+Each backup leaves a snapshot named `grafana-backup-…`. It is the only way back, so
+delete it only once the update has settled.
