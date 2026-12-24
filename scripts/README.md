@@ -22,6 +22,10 @@ Utilities that were previously bundled with the app repo move here when they are
   ]}
   ```
 
+- `grafana_volume.py` – backs up Grafana's database and proves the backup before
+  an update, starts Grafana again on one exact image, and puts a backup back. Its
+  file steps are in `grafana_volume_pod.py`. When to run each command is in the
+  [observability chart's README](../helm/garz-observability/README.md#updating-grafana).
 - `splattop_redis_snapshot_move.py` – performs a guarded, one-time transfer of
   an RDB from the still-ephemeral SplatTop Redis pod to a pre-created retained
   PVC. `preflight` is read-only; `seed` requires an owner-only receipt path,
