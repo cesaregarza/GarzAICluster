@@ -54,6 +54,8 @@ spec:
             {{- end }}
             - name: GF_AUTH_ANONYMOUS_ENABLED
               value: {{ .Values.monitoring.grafana.auth.anonymous | quote }}
+            - name: GF_PUBLIC_DASHBOARDS_ENABLED
+              value: {{ .Values.monitoring.grafana.auth.publicDashboards | quote }}
             - name: GF_METRICS_ENABLED
               value: {{ .Values.monitoring.grafana.metrics.enabled | quote }}
             # Without this, Grafana 12 downloads four extra apps when it starts.
@@ -79,8 +81,13 @@ spec:
             {{- range .Values.monitoring.grafana.dashboards }}
             {{- $dataKey := default (printf "%s.json" .name) .dataKey }}
             - name: grafana-dashboard-{{ .name }}
+              {{- if .directory }}
+              # Mounted whole, so an edited dashboard shows up without a restart.
+              mountPath: /var/lib/grafana/dashboards/{{ .directory }}
+              {{- else }}
               mountPath: /var/lib/grafana/dashboards/auto/{{ $dataKey }}
               subPath: {{ $dataKey }}
+              {{- end }}
               readOnly: true
             {{- end }}
             - name: grafana-tmp

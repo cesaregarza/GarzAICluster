@@ -92,8 +92,10 @@ monitoring:
     resources:
       requests:
         cpu: 25m
-    serverDomain: grafana.splat.top
-    serverRootUrl: https://grafana.splat.top/
+    serverDomain: grafana.garz.ai
+    serverRootUrl: https://grafana.garz.ai/
+    auth:
+      publicDashboards: false
     ingress:
       enabled: true
       nameOverride: grafana-ingress
@@ -101,8 +103,18 @@ monitoring:
       annotations:
         cert-manager.io/cluster-issuer: letsencrypt-prod
         cert-manager.io/private-key-rotation-policy: "Never"
-        nginx.ingress.kubernetes.io/ssl-redirect: "false"
+        external-dns.alpha.kubernetes.io/cloudflare-proxied: "true"
+        nginx.ingress.kubernetes.io/ssl-redirect: "true"
       hosts:
+      - host: grafana.garz.ai
+        tlsSecretName: grafana-garz-ai-tls
+        paths:
+        - path: /
+          pathType: Prefix
+          serviceName: grafana
+          servicePort: 80
+          serviceNameOverride: grafana
+      # Grafana sends every request for this address to the same path on serverDomain.
       - host: grafana.splat.top
         paths:
         - path: /
@@ -141,6 +153,10 @@ monitoring:
     - name: data-pipeline
       configMapName: grafana-dashboard-data-pipeline
       dataKey: data-pipelines.json
+    - name: valley-table
+      configMapName: grafana-dashboard-valley-table
+      dataKey: valley-table.json
+      directory: valley-table
     service:
       extraServices:
       - name: grafana

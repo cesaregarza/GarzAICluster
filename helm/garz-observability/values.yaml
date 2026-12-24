@@ -186,6 +186,8 @@ monitoring:
     serverRootUrl: ""
     auth:
       anonymous: false
+      # Whether a dashboard shared as public opens without a login.
+      publicDashboards: true
     metrics:
       enabled: true
     ingress:
@@ -193,6 +195,7 @@ monitoring:
       nameOverride: ""
       className: nginx
       annotations: {}
+      # A host can name its own certificate in tlsSecretName. Without one it uses tls.secretName.
       hosts: []
       tls:
         enabled: false
