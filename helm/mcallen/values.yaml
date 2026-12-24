@@ -75,14 +75,17 @@ resources:
 # Change only serve to route the existing Service once the new pods are verified.
 editions:
   serve: true
+  # The live web pods answer /metrics on this port for Prometheus. An image from before the app's --metrics-port
+  # option does not start with it, so empty this in the same change that goes back to one.
+  metricsPort: 9109
   # Independently approved SHA-256 of rules.json. Empty removes the mount and all settings.
   conventionsSha256: "4572e6b738d7f4f6a7c16cb9680ce6c3ab2b639b222284e98b22a9a9b4c8de61"
   # Optional evidence digest. Empty requires an exact match with the approved guide.
   conventionsEvidenceSha256: "c1e5c9dbea50a63c24a57454b44db4fb10c346fbc03e8f91b5772e9e5b2456d7"
   image:
     repository: registry.digitalocean.com/sendouq/valley-table
-    digest: "sha256:27a6ec9e5b8d5b92a0cd7a14ab3787509925cef636ead22633007d33082a41da"
-    sourceRevision: "3dcaa6c113e577a07bb19988d27f8bbf6d3b6272"
+    digest: "sha256:f9b2927311a71cd78e6f228948019611cf110625dd775793ed953460d12c14ac"
+    sourceRevision: "df0cfa09c5d5f7916ac92ffbb773604120ec6245"
     pullPolicy: IfNotPresent
   reader:
     repository: registry.digitalocean.com/sendouq/valley-table

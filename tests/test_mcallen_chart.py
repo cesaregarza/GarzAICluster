@@ -242,7 +242,8 @@ class McAllenChartTests(unittest.TestCase):
         self.assertIn("for port in (53, 443)", wrapper)
         self.assertLess(wrapper.index("errno.EACCES"), wrapper.index("os.execv"))
         self.assertEqual(web["command"][5:], ["/app/edition_server.py", "--editions", "/projection",
-                                              "--host", "0.0.0.0", "--root", "/app", "--port", "8080"])
+                                              "--host", "0.0.0.0", "--root", "/app", "--port", "8080",
+                                              "--metrics-port", "9109"])
         self.assertEqual(web["readinessProbe"]["httpGet"]["path"], "/readyz")
         self.assertEqual(web["livenessProbe"]["httpGet"]["path"], "/healthz")
         env = {e["name"]: e["value"] for e in web["env"]}
@@ -270,6 +271,26 @@ class McAllenChartTests(unittest.TestCase):
             "secretName": "mcallen-editions", "defaultMode": 0o440,
             "items": [{"key": k, "path": k} for k in ("reader", "ca.crt")],
         })
+
+    def test_only_the_live_web_container_serves_metrics_and_only_inside_the_cluster(self):
+        def pod(docs, name):
+            return docs["Deployment", name]["spec"]["template"]
+
+        docs = self.resources()
+        live = pod(docs, "mcallen-editions")
+        web, reader = live["spec"]["containers"]
+        self.assertEqual({port["name"]: port["containerPort"] for port in web["ports"]}, {"http": 8080, "metrics": 9109})
+        self.assertEqual({key: value for key, value in live["metadata"]["annotations"].items() if key.startswith("prometheus.io/")},
+                         {"prometheus.io/scrape": "true", "prometheus.io/port": "9109", "prometheus.io/path": "/metrics"})
+        for other in (reader, pod(docs, "mcallen"), *(doc for (kind, _), doc in docs.items() if kind != "Deployment")):
+            self.assertNotIn("9109", str(other))
+            self.assertNotIn("metrics", str(other))
+
+        web["command"] = web["command"][:-2]
+        web["ports"] = [port for port in web["ports"] if port["name"] != "metrics"]
+        for key in ("scrape", "port", "path"):
+            del live["metadata"]["annotations"]["prometheus.io/" + key]
+        self.assertEqual(self.resources("--set", "editions.metricsPort="), docs)
 
     def resources(self, *args):
         result = render(*args, template=None)
@@ -341,7 +362,7 @@ class McAllenChartTests(unittest.TestCase):
         paths = YAML(typ="safe").load(result.stdout)["spec"]["rules"][0]["http"]["paths"]
         exact = {"/", "/privacy", "/terms", "/mcp", "/healthz", "/app.js", "/list.js", "/style.css",
                  "/base.css", "/place.css", "/favicon.svg", "/geist.woff2", "/geist-vietnamese.woff2",
-                 "/geist-mono.woff2"}
+                 "/geist-mono.woff2", "/share.png", "/apple-touch-icon.png", "/sitemap.xml"}
         expected = {path: "Exact" for path in exact}
         expected.update({path: "Prefix" for path in ("/api", "/assets", "/place")})
         self.assertEqual({p["path"]: p["pathType"] for p in paths}, expected)

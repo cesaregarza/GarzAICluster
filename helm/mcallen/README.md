@@ -45,6 +45,17 @@ approved changes. If so, restore the previous selector with
 `editions.serve: false`. Keep both releases available until recovery and
 the observation window are complete.
 
+## Metrics
+
+The live web container answers `/metrics` on port `editions.metricsPort`. The port
+is on no Service or Ingress, so the page can't be opened from outside. Any pod in
+the cluster can read it. It holds only totals: no searches, places or visitors.
+Prometheus finds the pods by their annotations, and the network rule and the
+dashboards are in [`helm/garz-observability`](../garz-observability/README.md).
+
+An image from before the app's `--metrics-port` option does not start with it. To
+go back to one, empty `editions.metricsPort` in the same change.
+
 ## Reviewed suggestions
 
 Before syncing, provision an immutable Secret in `garz-ai` outside this

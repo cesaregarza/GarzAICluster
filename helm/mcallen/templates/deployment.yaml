@@ -28,6 +28,7 @@
 {{- end -}}
 {{- end -}}
 {{- $conventions := and $edition $pin -}}
+{{- $metricsPort := and $edition .Values.editions.metricsPort -}}
 {{- $conventionsDir := "/var/run/secrets/valley-table-conventions" -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -48,6 +49,11 @@ spec:
       annotations:
         # App commit the pinned image was built from.
         valley-table.garz.ai/source-revision: {{ include "mcallen.sourceRevision" . | quote }}
+        {{- if $metricsPort }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ $metricsPort | quote }}
+        prometheus.io/path: /metrics
+        {{- end }}
     spec:
       {{- if $edition }}
       nodeSelector:
@@ -97,6 +103,10 @@ spec:
             - /app
             - --port
             - {{ .Values.service.targetPort | quote }}
+            {{- if $metricsPort }}
+            - --metrics-port
+            - {{ $metricsPort | quote }}
+            {{- end }}
             {{- if $hours }}
             - --hours-snapshot
             - {{ $hoursDir }}/guide.snapshot
@@ -139,6 +149,12 @@ spec:
             - name: http
               containerPort: {{ .Values.service.targetPort }}
               protocol: TCP
+            {{- if $metricsPort }}
+            # On no Service or Ingress. Only the cluster can reach it.
+            - name: metrics
+              containerPort: {{ $metricsPort }}
+              protocol: TCP
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz
