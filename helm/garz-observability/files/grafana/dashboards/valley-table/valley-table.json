@@ -23,7 +23,7 @@
       "id": 1,
       "type": "stat",
       "title": "Live site",
-      "description": "Down means visitors get no answer: Running copies shows what happened just before.",
+      "description": "Down means the cluster reports no ready copy: Running copies shows what happened just before.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 0, "y": 0},
       "fieldConfig": {

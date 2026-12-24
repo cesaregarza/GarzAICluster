@@ -252,7 +252,7 @@
       "gridPos": {"h": 10, "w": 12, "x": 12, "y": 3},
       "options": {
         "mode": "markdown",
-        "content": "- **The site is down** Visitors get no answer. [Running copies](/d/valley-table-copies?${__url_time_range})\n- **Too many errors** At least 5 faults in 15 minutes, and over about 5% of requests. [Traffic and speed](/d/valley-table-traffic?${__url_time_range})\n- **Edition not served** A copy has served an older edition for 5 minutes. An old guide alone never alerts. [Guide data](/d/valley-table-guide?${__url_time_range})\n- **Paid limit near** One copy has made 80% of its calls for a day. At 100% it stops them for a while. [Paid features](/d/valley-table-paid?${__url_time_range})\n- **Numbers can't be read** A ready copy or the cluster was not read. Don't trust the other alerts until this clears. The second timeline below shows what is missing."
+        "content": "- **The site is down** The cluster reports no ready copy. With **Numbers can't be read** on too, the site may still be up. [Running copies](/d/valley-table-copies?${__url_time_range})\n- **Too many errors** At least 5 faults in 15 minutes, and over about 5% of requests. [Traffic and speed](/d/valley-table-traffic?${__url_time_range})\n- **Edition not served** A copy has served an older edition for 5 minutes. An old guide alone never alerts. [Guide data](/d/valley-table-guide?${__url_time_range})\n- **Paid limit near** One copy has made 80% of its calls for a day. At 100% it stops them for a while. [Paid features](/d/valley-table-paid?${__url_time_range})\n- **Numbers can't be read** A ready copy or the cluster was not read. Don't trust the other alerts until this clears. The second timeline below shows what is missing."
       }
     },
     {

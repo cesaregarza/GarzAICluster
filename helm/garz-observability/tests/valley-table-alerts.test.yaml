@@ -225,7 +225,7 @@ tests:
           - exp_labels: {severity: critical, service: valley-table}
             exp_annotations: &down
               summary: Valley Table is down
-              description: For 3 minutes no copy of the site has been ready to answer visitors.
+              description: For 3 minutes the cluster has reported no ready copy of the site, neither by name nor in the deployment's count. If the alert on missing numbers fires too, the site may still be up.
               dashboard: https://grafana.garz.ai/d/valley-table-copies
       - {eval_time: 30m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
       - {eval_time: 42m, alertname: ValleyTableDown, exp_alerts: []}

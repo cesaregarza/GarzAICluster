@@ -78,8 +78,8 @@ color when a value is missing, and green when there is no threshold.
 while, and a maximum over both lets a healthy copy hide the other. These records look at
 each copy by its name, and the pages and the alerts both read them:
 
-- `site:valley_table_copies_ready:count` is how many copies are ready for visitors. At 0
-  the site is down.
+- `site:valley_table_copies_ready:count` is how many ready copies the cluster reports. At
+  0 the pages and the alert call the site down.
 - `site:valley_table_copies_unread:count` is how many of them didn't give Prometheus all
   their numbers.
 - `site:valley_table_copies_behind:count` is how many of them serve an older edition than

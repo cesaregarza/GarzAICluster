@@ -40,7 +40,7 @@
       "id": 1,
       "type": "stat",
       "title": "Live site",
-      "description": "Down means no copy is ready for visitors: the charts below show what it was doing just before.",
+      "description": "Down means the cluster reports no ready copy: the charts below show what it was doing just before.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 0, "y": 0},
       "fieldConfig": {
@@ -172,7 +172,7 @@
       "id": 5,
       "type": "state-timeline",
       "title": "Ready for visitors",
-      "description": "Red on the live site means visitors got no answer then: look for a release line or a full memory at the same moment.",
+      "description": "Red on the live site means the cluster reported no ready copy then: look for a release line or a full memory at the same moment.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 5, "w": 24, "x": 0, "y": 3},
       "fieldConfig": {
