@@ -50,7 +50,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(kube_deployment_status_replicas_available{job=\"kube-state-metrics\",namespace=\"garz-ai\",deployment=\"mcallen-editions\"})",
+          "expr": "site:valley_table_copies_ready:count",
           "instant": true,
           "range": false
         }

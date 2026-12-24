@@ -78,14 +78,16 @@ color when a value is missing, and green when there is no threshold.
 while, and a maximum over both lets a healthy copy hide the other. These records look at
 each copy by its name, and the pages and the alerts both read them:
 
-- `site:valley_table_copies_unread:count` is how many copies are ready for visitors but
-  didn't give Prometheus all their numbers.
-- `site:valley_table_copies_behind:count` is how many ready copies serve an older edition
-  than the newest one.
+- `site:valley_table_copies_ready:count` is how many copies are ready for visitors. At 0
+  the site is down.
+- `site:valley_table_copies_unread:count` is how many of them didn't give Prometheus all
+  their numbers.
+- `site:valley_table_copies_behind:count` is how many of them serve an older edition than
+  the newest one.
 
-Both are 0 only when that is certain. When nobody knows they have no value, and then the
+They are 0 only when that is certain. When nobody knows they have no value, and then the
 alert on missing numbers fires too. `scripts/verify_valley_table_copies.py` tries every
-situation of two copies against a plain definition of both.
+situation of two copies against a plain definition of all three.
 
 **Use the records for charts of requests and response times.** Each release starts
 about 460 new series, so adding up two weeks of them takes 7 to 14 seconds for one

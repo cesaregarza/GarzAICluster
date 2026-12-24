@@ -18,7 +18,7 @@ DEFAULT_VALUES_FILE = "helm/garz-observability/values-prod.yaml"
 PROMTOOL_IMAGE = "prom/prometheus:v2.52.0"
 INDENT = "  "
 RULE_TEST_PATTERN = "*.test.yaml"
-# This one makes its own cases, for the records on Valley Table's running copies. They come from
+# This one makes its own cases, for the rules on Valley Table's running copies. They come from
 # the chart's rule file and from no values, so the check runs for the production values only.
 COPIES_CHECK = "verify_valley_table_copies.py"
 COPIES_CHECK_SECONDS = 300

@@ -23,8 +23,8 @@ groups:
             rate(valley_table_request_seconds_bucket{job="kubernetes-pods",namespace="garz-ai",route!="health"}[1h])
           ))
 
-      # The dashboards and the alerts share the last two of these, so they can't disagree. They look at each copy by its name,
-      # because a maximum over all copies lets a healthy one hide another. They give a number only when it is certain. No
+      # The dashboards and the alerts share the last three of these, so they can't disagree. They look at each copy by its
+      # name, because a maximum over all copies lets a healthy one hide another. They are 0 only when that is certain. No
       # value means that nobody knows, and that alerts too.
 
       # The copies whose whole page Prometheus has just read. The page answered now, with both edition numbers and with the
@@ -41,18 +41,34 @@ groups:
             and on (pod)
           increase(valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",kind="metrics"}[5m]) == 0
 
-      # The copies that are ready for visitors, less the ones among them that were read whole. The cluster counts ready copies
-      # twice, by their names and for the deployment. Either count can lag, so the larger one holds. There is no value without
-      # the numbers on deployments, or when Prometheus sees a copy that nobody calls ready or not ready.
-      - record: site:valley_table_copies_unread:count
+      # Here only while the cluster's report is complete: it has numbers on deployments, and it says of each copy that
+      # Prometheus sees whether it is ready. The value itself means nothing.
+      - record: site:valley_table_cluster_report:complete
+        expr: |
+          count(kube_deployment_status_replicas_available{job="kube-state-metrics"})
+            unless on ()
+          (
+            up{job="kubernetes-pods",namespace="garz-ai",pod=~"mcallen-editions-.*"}
+              unless on (pod)
+            kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"}
+          )
+
+      # The copies that are ready for visitors. The cluster counts them twice, by their names and for the deployment. Either
+      # count can lag, so the larger one holds. If a complete report has neither, the site was taken away, and that is 0 too.
+      - record: site:valley_table_copies_ready:count
         expr: |
           max(
             count(kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1)
               or
             sum by (deployment) (kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"})
-              or
-            0 * count(kube_deployment_status_replicas_available{job="kube-state-metrics"})
           )
+            or on ()
+          0 * site:valley_table_cluster_report:complete
+
+      # The same copies, less the ones among them that were read whole. There is no value unless the report is complete.
+      - record: site:valley_table_copies_unread:count
+        expr: |
+          site:valley_table_copies_ready:count
             - (
               count(
                 kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1
@@ -63,13 +79,7 @@ groups:
               vector(0)
             )
             and on ()
-          count(kube_deployment_status_replicas_available{job="kube-state-metrics"})
-            unless on ()
-          (
-            up{job="kubernetes-pods",namespace="garz-ai",pod=~"mcallen-editions-.*"}
-              unless on (pod)
-            kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"}
-          )
+          site:valley_table_cluster_report:complete
 
       # The ready copies that give visitors an older edition than the newest one that reached any copy, or that name a reason
       # why they can't serve it. So a copy that never heard of the new edition counts too. It is 0 only when there is a ready
@@ -99,17 +109,9 @@ groups:
   - name: valley-table-alerts
     rules:
       - alert: ValleyTableDown
-        # The site's metrics page answers even when the site isn't ready, so this asks the cluster. The second half is
-        # for a site that was taken away: the cluster still reports on other deployments, but not on it. Without a
-        # report on any deployment nobody knows, and that is a fault for the last alert.
-        expr: |
-          sum(kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}) == 0
-            or on ()
-          (
-            sum(absent(kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}))
-              and on ()
-            count(kube_deployment_status_replicas_available{job="kube-state-metrics"}) > 0
-          )
+        # The site's metrics page answers even when the site isn't ready, so this asks the cluster. When nobody knows whether
+        # a copy is ready, that is a fault for the last alert.
+        expr: site:valley_table_copies_ready:count == 0
         for: 3m
         labels:
           severity: critical

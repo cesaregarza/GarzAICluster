@@ -65,7 +65,7 @@ tests:
   #   90  the same, and B's page is gone
   #   100  the deployment counts two, but only A is ready by name
   #   110  both are ready again, and B's page has lacked its count of missing numbers for two minutes
-  - name: the copies that were not read and the copies behind, and what the pages make of them
+  - name: the ready copies, those that were not read and those behind, and what the pages make of them
     interval: 1m
     input_series:
       - series: 'up{job="kube-state-metrics",instance="made-up"}'
@@ -93,55 +93,66 @@ tests:
       - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",kind="metrics"}'
         values: '0x19 stale _x9 0x59 stale _x9 0x9 stale'
     promql_expr_test:
-      # The two records.
+      # The three records.
       - expr: &copies '{__name__=~"site:valley_table_copies_.+"}'
         eval_time: 5m
         exp_samples:
+          - {labels: 'site:valley_table_copies_ready:count', value: 2}
           - {labels: 'site:valley_table_copies_unread:count', value: 0}
           - {labels: 'site:valley_table_copies_behind:count', value: 0}
       - expr: *copies
         eval_time: 15m
         exp_samples:
+          - {labels: 'site:valley_table_copies_ready:count', value: 2}
           - {labels: 'site:valley_table_copies_unread:count', value: 0}
           - {labels: 'site:valley_table_copies_behind:count', value: 1}
       - expr: *copies
         eval_time: 25m
         exp_samples:
+          - {labels: 'site:valley_table_copies_ready:count', value: 2}
           - {labels: 'site:valley_table_copies_unread:count', value: 1}
       - expr: *copies
         eval_time: 35m
         exp_samples:
+          - {labels: 'site:valley_table_copies_ready:count', value: 1}
           - {labels: 'site:valley_table_copies_unread:count', value: 0}
           - {labels: 'site:valley_table_copies_behind:count', value: 0}
       - expr: *copies
         eval_time: 45m
-        exp_samples: []
+        exp_samples:
+          - {labels: 'site:valley_table_copies_ready:count', value: 2}
       - expr: *copies
         eval_time: 55m
-        exp_samples: []
+        exp_samples:
+          - {labels: 'site:valley_table_copies_ready:count', value: 2}
       - expr: *copies
         eval_time: 65m
         exp_samples: []
       - expr: *copies
         eval_time: 75m
         exp_samples:
+          - {labels: 'site:valley_table_copies_ready:count', value: 0}
           - {labels: 'site:valley_table_copies_unread:count', value: 0}
       - expr: *copies
         eval_time: 85m
         exp_samples:
+          - {labels: 'site:valley_table_copies_ready:count', value: 2}
           - {labels: 'site:valley_table_copies_unread:count', value: 0}
           - {labels: 'site:valley_table_copies_behind:count', value: 0}
       - expr: *copies
         eval_time: 95m
         exp_samples:
+          - {labels: 'site:valley_table_copies_ready:count', value: 2}
           - {labels: 'site:valley_table_copies_unread:count', value: 1}
       - expr: *copies
         eval_time: 105m
         exp_samples:
+          - {labels: 'site:valley_table_copies_ready:count', value: 2}
           - {labels: 'site:valley_table_copies_unread:count', value: 1}
       - expr: *copies
         eval_time: 112m
         exp_samples:
+          - {labels: 'site:valley_table_copies_ready:count', value: 2}
           - {labels: 'site:valley_table_copies_unread:count', value: 1}
       # The tile Edition served has a second number only while a copy with visitors serves an older one.
       - expr: &oldest 'min(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"} and on (pod) kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1) < max(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"})'

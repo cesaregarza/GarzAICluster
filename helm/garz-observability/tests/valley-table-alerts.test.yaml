@@ -292,6 +292,7 @@ tests:
     alert_rule_test:
       - {eval_time: 20m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
       - {eval_time: 22m, alertname: ValleyTableNumbersMissing, exp_alerts: *unread}
+      - {eval_time: 15m, alertname: ValleyTableDown, exp_alerts: []}
       - {eval_time: 30m, alertname: ValleyTableDown, exp_alerts: []}
       - {eval_time: 42m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
 
@@ -319,6 +320,85 @@ tests:
     input_series:
       - *report
       - *ready
+      - *answers
+      - *saved
+      - *served
+      - *whole
+    alert_rule_test:
+      - {eval_time: 9m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+      - {eval_time: 12m, alertname: ValleyTableNumbersMissing, exp_alerts: *unread}
+      - {eval_time: 30m, alertname: ValleyTableDown, exp_alerts: []}
+
+  - name: a ready copy keeps the site up although its deployment counts none and then goes missing, until it isn't ready either
+    interval: 1m
+    input_series:
+      - *report
+      - &older
+        series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen"}'
+        values: '1x120'
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
+        values: '1x10 0x49 stale'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
+        values: '1x90 0x29'
+      - *answers
+      - *saved
+      - *served
+      - *whole
+    alert_rule_test:
+      - {eval_time: 30m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 90m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 93m, alertname: ValleyTableDown, exp_alerts: []}
+      - eval_time: 95m
+        alertname: ValleyTableDown
+        exp_alerts: &sitedown
+          - exp_labels: {severity: critical, service: valley-table}
+            exp_annotations: *down
+      - {eval_time: 30m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+      - {eval_time: 90m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+
+  - name: a deployment that counts no ready copy is enough, although nobody says of the copy whether it is ready
+    interval: 1m
+    input_series:
+      - *report
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
+        values: '1x10 0x110'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
+        values: '1x10 stale'
+      - *answers
+      - *saved
+      - *served
+      - *whole
+    alert_rule_test:
+      - {eval_time: 13m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 15m, alertname: ValleyTableDown, exp_alerts: *sitedown}
+      - {eval_time: 20m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+      - {eval_time: 22m, alertname: ValleyTableNumbersMissing, exp_alerts: *unread}
+
+  - name: a site whose deployment is missing is not down while a copy is left that nobody calls ready or not ready
+    interval: 1m
+    input_series:
+      - *report
+      - *older
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
+        values: '1x10 stale'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
+        values: '1x10 stale'
+      - series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+        values: '1x40 stale'
+    alert_rule_test:
+      # The last complete report doesn't linger on.
+      - {eval_time: 15m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 22m, alertname: ValleyTableNumbersMissing, exp_alerts: *unread}
+      - {eval_time: 43m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 45m, alertname: ValleyTableDown, exp_alerts: *sitedown}
+      - {eval_time: 45m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+
+  - name: a copy that isn't ready is no proof that the site is down when the cluster has no numbers on any deployment
+    interval: 1m
+    input_series:
+      - *report
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
+        values: '0x120'
       - *answers
       - *saved
       - *served

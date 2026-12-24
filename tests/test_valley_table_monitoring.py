@@ -26,6 +26,9 @@ MONITORING = {
 }
 # Who reads the records that look at each running copy by its name.
 COPY_RECORDS = {
+    "site:valley_table_copies_ready:count": {
+        "ValleyTableDown", "Valley Table / Live site", "Running copies / Live site", "Running copies / Ready for visitors",
+    },
     "site:valley_table_copies_unread:count": {
         "ValleyTableNumbersMissing", "Alerts / Site numbers", "Alerts / What Prometheus could read",
     },
@@ -115,12 +118,14 @@ class ValleyTableMonitoringTests(unittest.TestCase):
                 self.assertTrue(about_valley_table(metric, labels) or f"{metric}{{{labels}}}" in MONITORING, f"{panel}: {metric}{{{labels}}}")
 
     def test_pages_and_alerts_judge_the_copies_by_the_same_records(self) -> None:
-        # In a maximum over all copies a healthy one hides the other, and "up" only says that a page answered.
+        # In a maximum over all copies a healthy one hides the other, "up" only says that a page answered, and the deployment
+        # can miss a copy that is ready.
         asked = [(name, rule["expr"]) for name, rule in self.alerts.items()] + [(panel, target["expr"]) for panel, target in self.queries()]
         for record, readers in COPY_RECORDS.items():
             self.assertEqual({name for name, expression in asked if record in expression}, readers)
         for name, expression in asked:
             self.assertNotIn('up{job="kubernetes-pods"', expression, name)
+            self.assertNotIn('deployment="mcallen-editions"', expression, name)
 
     def test_the_tiles_about_copies_ask_what_the_record_tests_try(self) -> None:
         [case] = [case for case in YAML(typ="safe").load(CHART / "tests" / "valley-table-recording.test.yaml")["tests"] if "what the pages make" in case["name"]]
@@ -130,7 +135,10 @@ class ValleyTableMonitoringTests(unittest.TestCase):
 
     def test_no_tile_takes_missing_numbers_for_good_news(self) -> None:
         newest = {0: "Yes", 1: "No", 2: "No", 10: "No", None: "Not known"}
+        live = {0: "Down", 1: "Up", 2: "Up", None: "No data"}
         for page, title, words in (
+            ("valley-table", "Live site", live),
+            ("valley-table-copies", "Live site", live),
             ("valley-table", "Copies up to date", newest),
             ("valley-table-guide", "Copies up to date", newest),
             ("valley-table-alerts", "Site numbers", {0: "All read", 1: "Not all read", 10: "Not all read", None: "Not known"}),
