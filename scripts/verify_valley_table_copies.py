@@ -3,8 +3,8 @@
 
 Every release runs two copies for a while, and what is known of each can be incomplete in many ways. While the visitors move
 from the site with editions to the one with tables, or back, the two copies are of different sites. This makes every
-combination, less a few for two sites that situations_of names. It lets promtool work out the records on copies and the alert
-on a site that is down, and compares them with the plain definition in this file.
+combination, less a few for two sites that situations_of names. It lets promtool work out the records on copies, and compares
+them with the plain definition in this file.
 """
 
 from __future__ import annotations
@@ -74,8 +74,8 @@ def whole(copy: Copy) -> bool:
 
 
 def ready_copies(copies: tuple[Copy, ...], counted: int | str | None) -> int | None:
-    """Ready copies, by their names or for the deployment. At 0 the site is down. Without a deployment that is certain only if the
-    cluster reports on others and no copy is left that nobody calls ready or not ready."""
+    """Ready copies, by their names or for the deployment. Without a deployment, 0 is certain only if the cluster reports on
+    others and no copy is left that nobody calls ready or not ready."""
     named = sum(copy.ready is True for copy in copies)
     if isinstance(counted, int):
         return max(named, counted)
@@ -108,9 +108,8 @@ def behind(copies: tuple[Copy, ...], counted: int | str | None) -> int | None:
 
 STRETCH = 8  # minutes for each, longer than the five that Prometheus looks back
 ON_ONE_TIMELINE = 5000  # situations. A promtool works on one processor, so all of them on one timeline would take minutes
-READY = "site:valley_table_copies_ready:count"
-RECORDS = {READY: ready_copies, "site:valley_table_copies_unread:count": unread, "site:valley_table_copies_behind:count": behind}
-ASKED = '{__name__=~"site:valley_table_copies_.+"} or count by (alertname) (ALERTS)'  # an alert counts from its first minute
+RECORDS = {"site:valley_table_copies_ready:count": ready_copies, "site:valley_table_copies_unread:count": unread, "site:valley_table_copies_behind:count": behind}
+ASKED = '{__name__=~"site:valley_table_copies_.+"}'
 CLUSTER, SITE = 'job="kube-state-metrics",namespace="garz-ai"', 'job="kubernetes-pods",namespace="garz-ai"'
 DEPLOYMENT = "kube_deployment_status_replicas_available{%s,deployment=\"%s\"}"
 
@@ -152,19 +151,18 @@ def stretch(value: int | str | None) -> str:
 
 
 def expected(situation: tuple[Copy, Copy, int | str | None]) -> dict[str, int]:
-    """Everything that promtool has to find, by its labels."""
+    """Every record that promtool has to find."""
     first, second, counted = situation
     found = {record: rule((first, second), counted) for record, rule in RECORDS.items()}
-    found['{alertname="ValleyTableDown"}'] = 1 if found[READY] == 0 else None
-    return {labels: value for labels, value in found.items() if value is not None}
+    return {record: value for record, value in found.items() if value is not None}
 
 
 def as_test(situations: list) -> str:
     rows = [series(situation) for situation in situations]
-    checks = [{"expr": ASKED, "eval_time": f"{number * STRETCH}m", "exp_samples": [{"labels": labels, "value": value} for labels, value in expected(situation).items()]}
+    checks = [{"expr": ASKED, "eval_time": f"{number * STRETCH}m", "exp_samples": [{"labels": record, "value": value} for record, value in expected(situation).items()]}
               for number, situation in enumerate(situations, 1)]
     return json.dumps({
-        "rule_files": [RULES.name], "evaluation_interval": f"{STRETCH}m", "group_eval_order": ["valley-table-recording", "valley-table-alerts"],
+        "rule_files": [RULES.name], "evaluation_interval": f"{STRETCH}m",
         "tests": [{"interval": "1m", "promql_expr_test": checks,
                    "input_series": [{"series": name, "values": " ".join(["_", *(stretch(row[name]) for row in rows)])} for name in rows[0]]}],
     })
@@ -199,10 +197,10 @@ def main() -> None:
     args = parser.parse_args()
     pairs = [situations_of(*sites) for sites in itertools.combinations_with_replacement(COPIES, 2)]
     timelines = [situations[start:start + ON_ONE_TIMELINE] for situations in pairs for start in range(0, len(situations), ON_ONE_TIMELINE)]
-    # The other alerts would only take time here.
-    rules, others, _ = RULES.read_text(encoding="utf-8").partition("\n      - alert: ValleyTableErrors\n")
-    if not others:
-        raise SystemExit(f"{RULES} has no ValleyTableErrors after the records and the alert on a site that is down")
+    # The alerts would only take time here.
+    rules, alerts, _ = RULES.read_text(encoding="utf-8").partition("\n  - name: valley-table-alerts\n")
+    if not alerts:
+        raise SystemExit(f"{RULES} has no group valley-table-alerts after the records")
     with tempfile.TemporaryDirectory() as folder:
         (Path(folder) / RULES.name).write_text(rules, encoding="utf-8")
         with ThreadPoolExecutor(os.cpu_count()) as pool:
@@ -213,7 +211,7 @@ def main() -> None:
     tried = sum(map(len, timelines))
     if wrong:
         raise SystemExit(f"{len(wrong)} of {tried} situations differ from the plain definition.")
-    print(f"The records on copies and the alert on a site that is down match the plain definition in all {tried} situations of two copies.")
+    print(f"The records on copies match the plain definition in all {tried} situations of two copies.")
 
 
 if __name__ == "__main__":

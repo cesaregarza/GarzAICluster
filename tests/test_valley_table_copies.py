@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import validate_prometheus_config as validator  # noqa: E402
 from valley_table_names import EDITIONS, TABLES  # noqa: E402
 from verify_valley_table_copies import (  # noqa: E402
-    COPIES, COUNTED, NEW, OLD, Copy, Page, behind, deployments, expected, ready_copies, series, situations_of, stretch, unread,
+    COPIES, COUNTED, NEW, OLD, Copy, Page, behind, deployments, ready_copies, series, situations_of, stretch, unread,
 )
 
 GOOD, LATE = Page(NEW, NEW, "still"), Page(NEW, OLD, "still")
@@ -44,7 +44,7 @@ class PlainDefinitionTests(unittest.TestCase):
             with self.subTest(what):
                 self.assertEqual((unread((FINE, second), counted), behind((FINE, second), counted)), (unread_copies, copies_behind))
 
-    def test_the_site_is_down_only_when_that_is_certain(self) -> None:
+    def test_no_copy_is_ready_only_when_that_is_certain(self) -> None:
         not_ready, unknown, no_copy = Copy(False, True, GOOD), Copy(None, True, GOOD), Copy(None, None)
         for what, copy, counted, ready in (
             ("a copy is named ready, and the deployment counts none", FINE, 0, 1),
@@ -60,7 +60,6 @@ class PlainDefinitionTests(unittest.TestCase):
         ):
             with self.subTest(what):
                 self.assertEqual(ready_copies((copy, no_copy), counted), ready)
-                self.assertEqual('{alertname="ValleyTableDown"}' in expected((copy, no_copy, counted)), ready == 0)
 
     def test_a_known_fault_counts_although_something_else_is_unknown(self) -> None:
         for unknown in (Copy(True, False), Copy(None, True, GOOD), Copy(None, None)):

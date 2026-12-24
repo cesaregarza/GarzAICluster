@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from validate_prometheus_config import load_rule_test_files  # noqa: E402
-from valley_table_names import LABELS, METRICS, on_tables  # noqa: E402
+from valley_table_names import EDITIONS, LABELS, METRICS, TABLES, on_tables  # noqa: E402
 
 CHART = ROOT / "helm" / "garz-observability"
 ADDRESS = "https://grafana.garz.ai/d/"
@@ -30,17 +30,21 @@ PAGES = {
 MONITORING = {
     'up{job="prometheus"}', 'up{job="kube-state-metrics"}', 'up{job="alertmanager"}',
     'kube_deployment_status_replicas_available{job="kube-state-metrics"}', 'kube_pod_status_ready{job="kube-state-metrics"}',
+    'kube_endpointslice_endpoints{job="kube-state-metrics"}',
     'alertmanager_notifications_total{job="alertmanager"}', 'alertmanager_notifications_failed_total{job="alertmanager"}',
 }
 # The ways to name the pods and deployments: the older copy, all three together, and the two that visitors may reach.
 OWN_PODS = ('deployment="mcallen"', 'pod=~"mcallen-.*"', 'deployment=~"mcallen-(editions|tables)"', 'pod=~"mcallen-(editions|tables)-.*"')
 # Numbers that only the site with tables has.
 ONLY_ON_TABLES = ("valley_table_places_held_back", "valley_table_database_last_read_timestamp_seconds")
-# Who reads the records that look at each running copy by its name.
+# Who reads the records on the running copies, and the one on the copies that visitors are sent to.
 COPY_RECORDS = {
-    "site:valley_table_copies_ready:count": {
+    "site:valley_table_endpoints_ready:count": {
         "ValleyTableDown", "Valley Table / Live site", "Running copies / Live site", "Running copies / Ready for visitors",
+        "ValleyTableNumbersMissing", "Alerts / What Prometheus could read",
     },
+    # It also counts a copy that waits beside the site, so only the record on unread copies may start from it.
+    "site:valley_table_copies_ready:count": set(),
     "site:valley_table_copies_unread:count": {
         "ValleyTableNumbersMissing", "Alerts / Site numbers", "Alerts / What Prometheus could read",
     },
@@ -137,6 +141,16 @@ class ValleyTableMonitoringTests(unittest.TestCase):
         for name, expression in asked:
             self.assertNotIn('up{job="kubernetes-pods"', expression, name)
             self.assertNotIn('deployment=~"mcallen-', expression, name)
+
+    def test_whether_the_site_is_down_depends_on_its_service_and_no_other(self) -> None:
+        rendered = subprocess.run(["helm", "template", "mcallen", str(ROOT / "helm" / "mcallen")], check=True, capture_output=True, text=True).stdout
+        [service] = [doc["metadata"]["name"] for doc in YAML(typ="safe").load_all(rendered) if doc and doc["kind"] == "Service"]
+        [expression] = [rule["expr"] for rule in self.rules if rule.get("record") == "site:valley_table_endpoints_ready:count"]
+        [pattern] = re.findall(r'endpointslice=~"([^"]+)"', expression)
+        # Kubernetes adds a dash and five random letters and digits to the name of a Service.
+        self.assertRegex(f"{service}-k7x2p", f"^({pattern})$")
+        for other in (EDITIONS, TABLES, f"{service}2", f"another-{service}"):
+            self.assertNotRegex(f"{other}-k7x2p", f"^({pattern})$")
 
     def test_the_tiles_about_copies_ask_what_the_record_tests_try(self) -> None:
         [case] = [case for case in YAML(typ="safe").load(CHART / "tests" / "valley-table-recording.test.yaml")["tests"] if "what the pages make" in case["name"]]

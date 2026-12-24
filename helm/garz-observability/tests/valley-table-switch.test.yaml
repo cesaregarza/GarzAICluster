@@ -7,9 +7,9 @@ evaluation_interval: 1m
 group_eval_order: [valley-table-recording, valley-table-alerts]
 
 # What only happens with the site that reads the database's tables, mcallen-tables: the move from mcallen-editions and back,
-# and the faults that a site with editions can't have. Everything else is in valley-table-alerts.test.yaml and
-# valley-table-recording.test.yaml. Both are written for mcallen-editions, and validate_prometheus_config.py runs them for
-# mcallen-tables too.
+# an outage while both sites run, and the faults that a site with editions can't have. Everything else is in
+# valley-table-alerts.test.yaml and valley-table-recording.test.yaml. Both are written for mcallen-editions, and
+# validate_prometheus_config.py runs them for mcallen-tables too.
 
 tests:
   # Minute  20  the first copy with tables starts and waits, unready, because the tables are empty
@@ -28,6 +28,13 @@ tests:
         values: '1x109 0x51 1x78'
       - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-tables"}'
         values: '_x20 0x80 1x68 0x70'
+      # Where the Service mcallen sends the visitors.
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-editions-a-1",ready="true"}'
+        values: '1x109 stale'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-tables-b-1",ready="true"}'
+        values: '_x110 1x59 stale'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-editions-c-1",ready="true"}'
+        values: '_x170 1x70'
 
       - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
         values: '1x109 0 stale'
@@ -100,6 +107,127 @@ tests:
       - {expr: *copies, eval_time: 125m, exp_samples: *one}
       - {expr: *copies, eval_time: 166m, exp_samples: *two}
       - {expr: *copies, eval_time: 200m, exp_samples: *one}
+
+  # In the next two, both sites run and all their numbers are read. The one that the visitors are sent to isn't ready from
+  # minute 30 to 59, and the other one is ready all the time.
+
+  - name: the site with editions goes down while a ready copy with tables waits beside it
+    interval: 1m
+    input_series:
+      - *report
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-editions-a-1",ready="true"}'
+        values: '1x29 stale _x29 1x60'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-editions-a-1",ready="false"}'
+        values: '_x30 1x29 stale'
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
+        values: '1x29 0x29 1x60'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
+        values: '1x29 0x29 1x60'
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-tables"}'
+        values: '1x120'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-tables-b-1"}'
+        values: '1x120'
+      - &eup
+        series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+        values: '1x120'
+      - &ewhole
+        series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",kind="metrics"}'
+        values: '0x120'
+      - &esaved
+        series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+        values: '14x120'
+      - &eserved
+        series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+        values: '14x120'
+      - &tup
+        series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-tables-b-1"}'
+        values: '1x120'
+      - &twhole
+        series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-tables-b-1",kind="metrics"}'
+        values: '0x120'
+      - &tsaved
+        series: 'valley_table_changes_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-tables-b-1"}'
+        values: '598x120'
+      - &tserved
+        series: 'valley_table_changes_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-tables-b-1"}'
+        values: '598x120'
+    alert_rule_test: &onlythevisited
+      - {eval_time: 32m, alertname: ValleyTableDown, exp_alerts: []}
+      - eval_time: 34m
+        alertname: ValleyTableDown
+        exp_alerts: &down
+          - exp_labels: {severity: critical, service: valley-table}
+            exp_annotations:
+              summary: Valley Table is down
+              description: For 3 minutes the cluster has had no ready copy to send visitors to. A ready copy of the site's other deployment, if there is one, gets none until the Service mcallen points to it.
+              dashboard: https://grafana.garz.ai/d/valley-table-copies
+      - {eval_time: 58m, alertname: ValleyTableDown, exp_alerts: *down}
+      - {eval_time: 61m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 58m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+      - {eval_time: 58m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+    promql_expr_test: &onecopyisready
+      - expr: '{__name__=~"site:valley_table_(endpoints|copies)_ready:count"}'
+        eval_time: 45m
+        exp_samples:
+          - {labels: 'site:valley_table_endpoints_ready:count', value: 0}
+          - {labels: 'site:valley_table_copies_ready:count', value: 1}
+
+  - name: the site with tables goes down while a ready copy with editions waits beside it
+    interval: 1m
+    input_series:
+      - *report
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-tables-b-1",ready="true"}'
+        values: '1x29 stale _x29 1x60'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-tables-b-1",ready="false"}'
+        values: '_x30 1x29 stale'
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-tables"}'
+        values: '1x29 0x29 1x60'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-tables-b-1"}'
+        values: '1x29 0x29 1x60'
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
+        values: '1x120'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
+        values: '1x120'
+      - *eup
+      - *ewhole
+      - *esaved
+      - *eserved
+      - *tup
+      - *twhole
+      - *tsaved
+      - *tserved
+    alert_rule_test: *onlythevisited
+    promql_expr_test: *onecopyisready
+
+  # Minute  30  the visitors are sent to the tables. For a minute the Service has no endpoint, and for another one it has a
+  #             copy that isn't ready yet
+  #         60  the way back. The copy with editions isn't ready before minute 75
+  - name: a switch may leave visitors without a ready copy for a moment, but not for longer
+    interval: 1m
+    input_series:
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="default",endpointslice="another-m4c9z",targetref_name="another-1",ready="true"}'
+        values: '1x120'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-editions-a-1",ready="true"}'
+        values: '1x29 stale'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-tables-b-1",ready="false"}'
+        values: '_x31 1 stale'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-tables-b-1",ready="true"}'
+        values: '_x32 1x27 stale'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-editions-c-1",ready="false"}'
+        values: '_x60 1x14 stale'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-editions-c-1",ready="true"}'
+        values: '_x75 1x45'
+    alert_rule_test:
+      - {eval_time: 33m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 36m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 62m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 64m, alertname: ValleyTableDown, exp_alerts: *down}
+      - {eval_time: 76m, alertname: ValleyTableDown, exp_alerts: []}
+    promql_expr_test:
+      - {expr: &reach 'site:valley_table_endpoints_ready:count', eval_time: 29m, exp_samples: &reached [{labels: 'site:valley_table_endpoints_ready:count', value: 1}]}
+      - {expr: *reach, eval_time: 30m, exp_samples: &notreached [{labels: 'site:valley_table_endpoints_ready:count', value: 0}]}
+      - {expr: *reach, eval_time: 31m, exp_samples: *notreached}
+      - {expr: *reach, eval_time: 32m, exp_samples: *reached}
 
   # From here on one copy with tables is ready, and its numbers say that it serves all approved changes.
 

@@ -113,7 +113,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(up{job=\"kube-state-metrics\"}) and count(kube_deployment_status_replicas_available{job=\"kube-state-metrics\"}) and count(kube_pod_status_ready{job=\"kube-state-metrics\"}) or vector(0)",
+          "expr": "max(up{job=\"kube-state-metrics\"}) and count(kube_deployment_status_replicas_available{job=\"kube-state-metrics\"}) and count(kube_pod_status_ready{job=\"kube-state-metrics\"}) and count(kube_endpointslice_endpoints{job=\"kube-state-metrics\"}) or vector(0)",
           "instant": true,
           "range": false
         }
@@ -252,7 +252,7 @@
       "gridPos": {"h": 10, "w": 12, "x": 12, "y": 3},
       "options": {
         "mode": "markdown",
-        "content": "- **The site is down** The cluster reports no ready copy. With **Numbers can't be read** on too, the site may still be up. [Running copies](/d/valley-table-copies?${__url_time_range})\n- **Too many errors** At least 5 faults in 15 minutes, and over about 5% of requests. [Traffic and speed](/d/valley-table-traffic?${__url_time_range})\n- **Trouble with the guide** For 5 minutes a copy has served an older guide than the newest one, held back a place, stopped looking for changes or named a problem. The alert's text names it. An old guide alone never alerts. [Guide data](/d/valley-table-guide?${__url_time_range})\n- **Paid limit near** One copy has made 80% of its calls for a day. At 100% it stops them for a while. [Paid features](/d/valley-table-paid?${__url_time_range})\n- **Numbers can't be read** A ready copy or the cluster was not read. Don't trust the other alerts until this clears. The second timeline below shows what is missing."
+        "content": "- **The site is down** For 3 minutes the cluster has had no ready copy to send visitors to. One that waits beside the site doesn't help them. [Running copies](/d/valley-table-copies?${__url_time_range})\n- **Too many errors** At least 5 faults in 15 minutes, and over about 5% of requests. [Traffic and speed](/d/valley-table-traffic?${__url_time_range})\n- **Trouble with the guide** For 5 minutes a copy has served an older guide than the newest one, held back a place, stopped looking for changes or named a problem. The alert's text names it. An old guide alone never alerts. [Guide data](/d/valley-table-guide?${__url_time_range})\n- **Paid limit near** One copy has made 80% of its calls for a day. At 100% it stops them for a while. [Paid features](/d/valley-table-paid?${__url_time_range})\n- **Numbers can't be read** A ready copy or the cluster was not read. Don't trust the other alerts until this clears. The second timeline below shows what is missing."
       }
     },
     {
@@ -357,6 +357,11 @@
           "refId": "B",
           "expr": "max(min_over_time(up{job=\"kube-state-metrics\"}[$__interval])) and count(kube_deployment_status_replicas_available{job=\"kube-state-metrics\"}) and count(kube_pod_status_ready{job=\"kube-state-metrics\"}) or vector(0)",
           "legendFormat": "Cluster report"
+        },
+        {
+          "refId": "D",
+          "expr": "min(min_over_time(site:valley_table_endpoints_ready:count[$__interval])) >= bool 0",
+          "legendFormat": "Where visitors are sent"
         },
         {
           "refId": "C",

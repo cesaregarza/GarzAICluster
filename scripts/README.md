@@ -260,8 +260,8 @@ Utilities that were previously bundled with the app repo move here when they are
 
 - `verify_valley_table_copies.py` – tries every situation of two running copies of
   one Valley Table deployment, and most of a copy of each, against the chart's records
-  on copies and its alert on a site that is down, and compares them with a plain
-  definition. The hosted chart job runs it through `validate_prometheus_config.py`.
+  on copies, and compares them with a plain definition. The hosted chart job runs it
+  through `validate_prometheus_config.py`.
   Start it alone while you work on those rules. It runs one `promtool` for each
   processor, in the same container. Pass `--promtool PATH` to use another one.
 

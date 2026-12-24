@@ -147,6 +147,11 @@ monitoring:
       - statefulsets
       - daemonsets
       - jobs
+      - endpointslices
+    # Of the endpoint slices only the endpoints are read: whether a Service has
+    # one that is ready. The other metrics on slices would only take memory.
+    metric_denylist:
+      - ^kube_endpointslice_(created|endpoints_hints|info|ports)$
     service:
       type: ClusterIP
       port: 8080

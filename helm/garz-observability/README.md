@@ -66,7 +66,8 @@ in the dashboard's version history. Dashboards made by hand are never touched.
 
 - The guide's own numbers, named `valley_table_…`, come from port 9109 of its live
   web pods. `metricsEgress` in `values-prod.yaml` lets Prometheus reach that port.
-- Memory, CPU, restarts and readiness come from the cluster.
+- Memory, CPU, restarts and readiness come from the cluster, and so do the endpoints that
+  its visitors are sent to.
 - `files/prometheus/valley-table.yaml` holds the alerts and the records.
   `tests/valley-table-*.test.yaml` try them out.
 
@@ -95,15 +96,34 @@ each. `scripts/valley_table_names.py` has the pairs.
 - Tests for both are written once, for `mcallen-editions`. `validate_prometheus_config.py`
   runs them again with the other names. `tests/valley-table-switch.test.yaml` has what only
   `mcallen-tables` can do, and a whole move of the visitors and back.
-- Prometheus doesn't know which deployment the visitors reach. So a ready copy of either
-  counts as the live site.
+- The cluster's Service `mcallen` sends the visitors to one of them. Whether the site is
+  down follows that Service, so a ready copy that waits beside the site can't hide an
+  outage.
+- Everything else counts a ready copy of either, because the one that waits may get the
+  visitors next.
+
+**The endpoints cost little memory.** kube-state-metrics reads the endpoint slices of every
+Service, because it can't be limited to one. `metric_denylist` in `values.yaml` keeps one of
+its metrics on them, with one series for each address.
+
+- Its heap grew by about 0.1 MiB for 100 slices and 0.6 MiB for 1,000. Its limit is 128 MiB.
+- Prometheus grew by about 10 KiB for each series, so by about 1 MiB for 100 slices. Four
+  readings gave between 4 and 18 KiB.
+- Both were measured with the pinned versions on a throwaway Kubernetes API.
+  `kubectl get endpointslices -A --no-headers | wc -l` counts the slices of the live one.
+- Of that metric's conditions only `ready` can be trusted. kube-state-metrics v2.19.1 mixes
+  up `serving`, `terminating` and `hostname`.
 
 **Use the records for anything about the running copies.** Every release has two for a
-while, and a maximum over both lets a healthy copy hide the other. These records look at
-each copy by its name, and the pages and the alerts both read them:
+while, and a maximum over both lets a healthy copy hide the other. The pages and the alerts
+both read these records. The last three look at each copy by its name:
 
-- `site:valley_table_copies_ready:count` is how many ready copies the cluster reports. At
-  0 the pages and the alert call the site down.
+- `site:valley_table_endpoints_ready:count` is how many ready addresses the Service
+  `mcallen` has. At 0 the pages and the alert call the site down. A copy can have more than
+  one address, so only 0 or not matters.
+- `site:valley_table_copies_ready:count` is how many ready copies the cluster reports,
+  whether visitors reach them or not. No page or alert reads it, but the next one starts
+  from it.
 - `site:valley_table_copies_unread:count` is how many of them didn't give Prometheus all
   their numbers.
 - `site:valley_table_copies_behind:count` is how many of them have trouble with the newest
@@ -112,8 +132,8 @@ each copy by its name, and the pages and the alerts both read them:
 
 They are 0 only when that is certain. When nobody knows they have no value, and then the
 alert on missing numbers fires too. `scripts/verify_valley_table_copies.py` tries every
-situation of two copies of one deployment against a plain definition of all three. For a
-copy of each it leaves out pages with several faults at once.
+situation of two copies of one deployment against a plain definition of the three on
+copies. For a copy of each it leaves out pages with several faults at once.
 
 The problems that ready copies name are in `reason:valley_table_problem:max`, and the alert
 puts them into its text. The site's code chooses those names, so no rule lists them. Guide
@@ -136,7 +156,8 @@ If a panel says "No data" or "Not known":
 - **Everything except Running copies:** look at the Alerts page. When Site numbers says
   "Not all read", a ready pod doesn't serve the port or leaves numbers out, or the network
   rule is missing. When Cluster report says "Not read", kube-state-metrics is the cause.
-- **Live site and Older copy:** `kube_deployment_status_replicas_available` is missing.
+- **Live site:** `kube_endpointslice_endpoints` is missing.
+- **Older copy:** `kube_deployment_status_replicas_available` is missing.
 - **The dashed lines under Memory:** `kube_pod_container_resource_limits` is missing.
 
 ## Updating Grafana

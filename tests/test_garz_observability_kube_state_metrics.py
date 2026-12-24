@@ -402,7 +402,8 @@ class GarzObservabilityKubeStateMetricsTests(unittest.TestCase):
             "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.19.1",
         )
         self.assertIn(
-            "--resources=pods,nodes,deployments,replicasets,statefulsets,daemonsets,jobs",
+            "--resources=pods,nodes,deployments,replicasets,statefulsets,daemonsets,jobs,"
+            "endpointslices",
             container["args"],
         )
         label_allowlist_args = [
@@ -454,8 +455,11 @@ class GarzObservabilityKubeStateMetricsTests(unittest.TestCase):
                 "statefulsets",
                 "daemonsets",
                 "jobs",
+                "endpointslices",
             }.issubset(cluster_resources)
         )
+        for rule in cluster_role["rules"]:
+            self.assertEqual(rule["verbs"], ["list", "watch"], rule["resources"])
 
         cluster_role_binding = _find_doc(
             self.docs,
@@ -473,6 +477,35 @@ class GarzObservabilityKubeStateMetricsTests(unittest.TestCase):
                 }
             ],
         )
+
+    def test_valley_tables_rules_only_read_cluster_metrics_that_are_collected(
+        self,
+    ) -> None:
+        rules = _find_doc(
+            self.docs,
+            kind="ConfigMap",
+            name="prometheus-rules",
+            namespace="monitoring",
+        )["data"]["valley-table.yaml"]
+        deployment = _find_doc(
+            self.docs,
+            kind="Deployment",
+            name="splattop-prod-kube-state-metrics",
+            namespace="monitoring",
+        )
+        arguments = dict(
+            argument.removeprefix("--").split("=", 1)
+            for argument in deployment["spec"]["template"]["spec"]["containers"][0]["args"]
+        )
+        denied = re.compile(arguments["metric-denylist"])
+        read = set(re.findall(r"kube_([a-z]+)(_\w+)\{", rules))
+        self.assertEqual({kind for kind, _ in read}, {"deployment", "pod", "endpointslice"})
+        for kind, rest in read:
+            self.assertIn(f"{kind}s", arguments["resources"].split(","))
+            self.assertIsNone(denied.search(f"kube_{kind}{rest}"))
+        # Of the slices, only the endpoints are read. The rest would cost memory for nothing.
+        for rest in ("created", "endpoints_hints", "info", "ports"):
+            self.assertIsNotNone(denied.search(f"kube_endpointslice_{rest}"), rest)
 
     def test_alertmanager_egress_allows_only_cluster_dns_and_existing_https(
         self,

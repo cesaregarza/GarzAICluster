@@ -3,7 +3,9 @@
 # The site is one of two deployments, or both while the visitors move from one to the other. mcallen-editions takes in whole
 # editions of the guide, and mcallen-tables reads the restaurants from the database's tables and counts approved changes. The
 # rules read the names of both. The two counts have nothing to do with each other, so each is only compared with its own kind.
-# Nothing here knows which deployment the visitors reach, so a ready copy of either counts.
+# The cluster's Service mcallen sends the visitors to one of them. The record on its endpoints follows that, and so does the
+# alert on a site that is down. Everything else counts a ready copy of either, because one that waits beside may get the
+# visitors next, and its faults should show before.
 groups:
   - name: valley-table-recording
     interval: 15s
@@ -29,9 +31,22 @@ groups:
             rate(valley_table_request_seconds_bucket{job="kubernetes-pods",namespace="garz-ai",route!="health"}[1h])
           ))
 
-      # The dashboards and the alerts share the last three of these, so they can't disagree. They look at each copy by its
-      # name, because a maximum over all copies lets a healthy one hide another. They are 0 only when that is certain. No
-      # value means that nobody knows, and that alerts too.
+      # The dashboards and the alerts share the records that follow, so they can't disagree. A count is 0 only when that is
+      # certain. No value means that nobody knows, and that alerts too.
+
+      # The addresses that visitors reach: those of the Service mcallen that are ready. At 0 the site is down. Kubernetes
+      # names the slices of a Service after it, with one random part, so the pattern leaves out Services with longer names.
+      # An address counts as ready if nothing is said about it, as it does for the cluster. A copy can have more than one,
+      # so all that matters is whether there is any.
+      # A slice without addresses gives no series, and neither does a collector without this metric. The other Services tell
+      # the two apart: Prometheus reads the collector through one, so there is always an address somewhere.
+      - record: site:valley_table_endpoints_ready:count
+        expr: |
+          count(kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice=~"mcallen-[a-z0-9]+",ready!="false"})
+            or on ()
+          0 * count(kube_endpointslice_endpoints{job="kube-state-metrics"})
+
+      # The records on copies look at each one by its name, because a maximum over all copies lets a healthy one hide another.
 
       # The copies whose whole page Prometheus has just read. The page answered now, with what the copy serves, the newest it
       # knows of, and the site's own count of numbers that it couldn't give. That count stood still for five minutes.
@@ -67,9 +82,9 @@ groups:
             kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-(editions|tables)-.*",condition="true"}
           )
 
-      # The copies that are ready for visitors. The cluster counts them twice, by their names and for the deployments. Either
-      # count can lag, so the larger one holds. If a complete report has neither, the site was taken away, and that is 0 too.
-      # The sum keeps a label, because `or` would drop it if both counts had none.
+      # The copies that are ready, whether visitors reach them or not. The cluster counts them twice, by their names and for the
+      # deployments. Either count can lag, so the larger one holds. If a complete report has neither, the site was taken away,
+      # and that is 0 too. The sum keeps a label, because `or` would drop it if both counts had none.
       - record: site:valley_table_copies_ready:count
         expr: |
           max(
@@ -153,16 +168,17 @@ groups:
   - name: valley-table-alerts
     rules:
       - alert: ValleyTableDown
-        # The site's metrics page answers even when the site isn't ready, so this asks the cluster. When nobody knows whether
-        # a copy is ready, that is a fault for the last alert.
-        expr: site:valley_table_copies_ready:count == 0
+        # The site's metrics page answers even when the site isn't ready, so this asks the cluster. It asks where the visitors
+        # are sent, because a ready copy that waits beside the site is no help to them. When nobody knows, that is a fault
+        # for the last alert.
+        expr: site:valley_table_endpoints_ready:count == 0
         for: 3m
         labels:
           severity: critical
           service: valley-table
         annotations:
           summary: Valley Table is down
-          description: For 3 minutes the cluster has reported no ready copy of the site, neither by name nor in the deployment's count. If the alert on missing numbers fires too, the site may still be up.
+          description: For 3 minutes the cluster has had no ready copy to send visitors to. A ready copy of the site's other deployment, if there is one, gets none until the Service mcallen points to it.
           dashboard: https://grafana.garz.ai/d/valley-table-copies
 
       - alert: ValleyTableErrors
@@ -220,12 +236,14 @@ groups:
 
       - alert: ValleyTableNumbersMissing
         # The alerts above only know what Prometheus can read: each copy's own page for errors, the guide and paid calls,
-        # and the cluster's report for the site being down. The second half is for when nobody knows how many copies were
-        # read, because a part of that report is missing.
+        # and the cluster's report for the site being down. The last two are for when a part of that report is missing, so
+        # nobody knows how many copies were read, or whether visitors reach one.
         expr: |
           site:valley_table_copies_unread:count > 0
             or on ()
           absent(site:valley_table_copies_unread:count)
+            or on ()
+          absent(site:valley_table_endpoints_ready:count)
         for: 10m
         labels:
           severity: warning
