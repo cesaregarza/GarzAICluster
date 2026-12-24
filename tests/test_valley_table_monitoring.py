@@ -20,18 +20,41 @@ PAGES = {
 }
 # The parts of the monitoring itself that the Alerts page shows.
 MONITORING = {
-    'up{job="kube-state-metrics"}', 'up{job="alertmanager"}',
+    'up{job="prometheus"}', 'up{job="kube-state-metrics"}', 'up{job="alertmanager"}',
+    'kube_deployment_status_replicas_available{job="kube-state-metrics"}', 'kube_pod_status_ready{job="kube-state-metrics"}',
     'alertmanager_notifications_total{job="alertmanager"}', 'alertmanager_notifications_failed_total{job="alertmanager"}',
+}
+# Who reads the records that look at each running copy by its name.
+COPY_RECORDS = {
+    "site:valley_table_copies_unread:count": {
+        "ValleyTableNumbersMissing", "Alerts / Site numbers", "Alerts / What Prometheus could read",
+        "Valley Table / Copies up to date", "Guide data / Copies up to date",
+    },
+    "site:valley_table_copies_behind:count": {
+        "ValleyTableEditionNotServed", "Valley Table / Copies up to date", "Guide data / Copies up to date",
+    },
 }
 
 
 def selectors(expression: str) -> list[tuple[str, str]]:
-    """Every metric a query reads, with its labels if it names any."""
-    return re.findall(r"([A-Za-z_:][\w:]*)(?:\{([^}]*)\}|\[)", expression)
+    """Every metric a query reads, with its labels if it names any. Only a record, with colons in its name, may stand alone."""
+    return re.findall(r"([A-Za-z_]\w*:[\w:]+|[A-Za-z_]\w*(?=[{\[]))(?:\{([^}]*)\})?", expression)
+
+
+def said(tile: dict, value: int | None) -> str:
+    """The word a tile shows for a value, or for none."""
+    defaults = tile["fieldConfig"]["defaults"]
+    for mapping in defaults["mappings"] if value is not None else []:
+        options = mapping["options"]
+        if mapping["type"] == "value" and str(value) in options:
+            return options[str(value)]["text"]
+        if mapping["type"] == "range" and options["from"] <= value <= (options["to"] or float("inf")):
+            return options["result"]["text"]
+    return defaults["noValue"]
 
 
 def about_valley_table(metric: str, labels: str) -> bool:
-    if metric.startswith("route:valley_table_"):  # these records hold nothing else
+    if metric.startswith(("route:valley_table_", "site:valley_table_")):  # these records hold nothing else
         return True
     if metric.startswith("ALERTS"):
         return re.search(r'alertname=(~"ValleyTable\.\*"|"ValleyTable\w+")', labels) is not None
@@ -91,6 +114,37 @@ class ValleyTableMonitoringTests(unittest.TestCase):
             self.assertTrue(found, panel)
             for metric, labels in found:
                 self.assertTrue(about_valley_table(metric, labels) or f"{metric}{{{labels}}}" in MONITORING, f"{panel}: {metric}{{{labels}}}")
+
+    def test_pages_and_alerts_judge_the_copies_by_the_same_records(self) -> None:
+        # In a maximum over all copies a healthy one hides the other, and "up" only says that a page answered.
+        asked = [(name, rule["expr"]) for name, rule in self.alerts.items()] + [(panel, target["expr"]) for panel, target in self.queries()]
+        for record, readers in COPY_RECORDS.items():
+            self.assertEqual({name for name, expression in asked if record in expression}, readers)
+        for name, expression in asked:
+            self.assertNotIn('up{job="kubernetes-pods"', expression, name)
+
+    def test_the_tiles_about_copies_ask_what_the_record_tests_try(self) -> None:
+        [case] = [case for case in YAML(typ="safe").load(CHART / "tests" / "valley-table-recording.test.yaml")["tests"] if "what the pages make" in case["name"]]
+        tried = {check["expr"] for check in case["promql_expr_test"] if "__name__" not in check["expr"]}
+        self.assertEqual(len(tried), 3)
+        self.assertLessEqual(tried, {target["expr"] for _, target in self.queries()})
+
+    def test_no_tile_takes_missing_numbers_for_good_news(self) -> None:
+        newest = {0: "Yes", 1: "Not known", 2: "Not known", 10: "No", 20: "No", None: "Not known"}
+        for page, title, words in (
+            ("valley-table", "Copies up to date", newest),
+            ("valley-table-guide", "Copies up to date", newest),
+            ("valley-table-alerts", "Site numbers", {0: "All read", 1: "Not all read", 2: "Not all read", None: "Not known"}),
+            ("valley-table-alerts", "Cluster report", {0: "Not read", 1: "Read", None: "No data"}),
+        ):
+            [tile] = [panel for panel in self.pages[page]["panels"] if panel["title"] == title]
+            self.assertEqual({value: said(tile, value) for value in words}, words, f"{page} / {title}")
+        # Without a value Grafana takes the first step's color, and green when there are no steps.
+        judged = [panel for page in self.pages.values() for panel in page["panels"]
+                  if panel["type"] == "bargauge" or panel["type"] == "stat" and panel["options"]["colorMode"] != "none"]
+        self.assertGreater(len(judged), 10)
+        for panel in judged:
+            self.assertEqual(panel["fieldConfig"]["defaults"].get("thresholds", {"steps": [None]})["steps"][0], {"color": "orange", "value": None}, panel["title"])
 
     def test_the_clusters_own_checks_are_never_counted_as_requests(self) -> None:
         expressions = [target["expr"] for _, target in self.queries()] + [rule["expr"] for rule in self.rules]

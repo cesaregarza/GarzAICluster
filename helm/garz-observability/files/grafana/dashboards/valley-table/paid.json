@@ -46,7 +46,12 @@
           "max": 100,
           "thresholds": {
             "mode": "absolute",
-            "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 80}, {"color": "red", "value": 100}]
+            "steps": [
+              {"color": "orange", "value": null},
+              {"color": "green", "value": 0},
+              {"color": "orange", "value": 80},
+              {"color": "red", "value": 100}
+            ]
           },
           "color": {"mode": "thresholds"}
         },

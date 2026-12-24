@@ -66,12 +66,17 @@
       "fieldConfig": {
         "defaults": {
           "noValue": "No data",
-          "unit": "percent",
-          "decimals": 2,
           "thresholds": {
             "mode": "absolute",
-            "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 1}, {"color": "red", "value": 5}]
-          }
+            "steps": [
+              {"color": "orange", "value": null},
+              {"color": "green", "value": 0},
+              {"color": "orange", "value": 1},
+              {"color": "red", "value": 5}
+            ]
+          },
+          "unit": "percent",
+          "decimals": 2
         },
         "overrides": []
       },
@@ -84,7 +89,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * (sum(increase(valley_table_requests_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",route!=\"health\",route=~\"$page\",status=~\"500|503\"}[$__range])) or vector(0)) / sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\"}[$__range]))",
+          "expr": "100 * sum(increase(valley_table_requests_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",route!=\"health\",route=~\"$page\",status=~\"500|503\"}[$__range])) / sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\"}[$__range]))",
           "instant": true,
           "range": false
         }

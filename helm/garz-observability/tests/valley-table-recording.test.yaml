@@ -62,7 +62,7 @@ tests:
   #   60  the report is empty
   #   70  no copy is ready
   #   80  both are ready, but the deployment counts only one so far
-  - name: the copies that were not read and the copies behind
+  - name: the copies that were not read and the copies behind, and what the pages make of them
     interval: 1m
     input_series:
       - series: 'up{job="kube-state-metrics",instance="made-up"}'
@@ -86,6 +86,7 @@ tests:
       - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",kind="metrics"}'
         values: '0x19 stale _x9 0x60'
     promql_expr_test:
+      # The two records.
       - expr: &copies '{__name__=~"site:valley_table_copies_.+"}'
         eval_time: 5m
         exp_samples:
@@ -127,3 +128,61 @@ tests:
         exp_samples:
           - {labels: 'site:valley_table_copies_unread:count', value: 0}
           - {labels: 'site:valley_table_copies_behind:count', value: 0}
+      # The tile Copies up to date: 0 is yes, 10 is no, and anything else is not known.
+      - expr: &newest '10 * (site:valley_table_copies_behind:count > 0) or site:valley_table_copies_behind:count + site:valley_table_copies_unread:count'
+        eval_time: 5m
+        exp_samples:
+          - {labels: '{}', value: 0}
+      - expr: *newest
+        eval_time: 15m
+        exp_samples:
+          - {labels: '{}', value: 10}
+      - expr: *newest
+        eval_time: 25m
+        exp_samples:
+          - {labels: '{}', value: 1}
+      - expr: *newest
+        eval_time: 35m
+        exp_samples:
+          - {labels: '{}', value: 0}
+      - expr: *newest
+        eval_time: 45m
+        exp_samples: []
+      - expr: *newest
+        eval_time: 55m
+        exp_samples:
+          - {labels: '{}', value: 10}
+      - expr: *newest
+        eval_time: 65m
+        exp_samples: []
+      - expr: *newest
+        eval_time: 75m
+        exp_samples: []
+      - expr: *newest
+        eval_time: 85m
+        exp_samples:
+          - {labels: '{}', value: 0}
+      # The tile Edition served has a second number only while a copy with visitors serves an older one.
+      - expr: &oldest 'min(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"} unless on (pod) kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 0) < max(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"})'
+        eval_time: 5m
+        exp_samples: []
+      - expr: *oldest
+        eval_time: 15m
+        exp_samples:
+          - {labels: '{}', value: 7}
+      - expr: *oldest
+        eval_time: 35m
+        exp_samples: []
+      # The tile Cluster report: 0 is not read, although the exporter answers all the time.
+      - expr: &report 'max(up{job="kube-state-metrics"}) and count(kube_deployment_status_replicas_available{job="kube-state-metrics"}) and count(kube_pod_status_ready{job="kube-state-metrics"}) or vector(0)'
+        eval_time: 5m
+        exp_samples:
+          - {labels: '{}', value: 1}
+      - expr: *report
+        eval_time: 45m
+        exp_samples:
+          - {labels: '{}', value: 0}
+      - expr: *report
+        eval_time: 65m
+        exp_samples:
+          - {labels: '{}', value: 0}

@@ -71,25 +71,35 @@ in the dashboard's version history. Dashboards made by hand are never touched.
   `tests/valley-table-*.test.yaml` try them out.
 
 To add a page, put a file with the tag `valley-table` in the folder. A sync shows it
-without a restart.
+without a restart. A colored tile needs orange as its first threshold. Grafana takes that
+color when a value is missing, and green when there is no threshold.
+
+**Use the records for anything about the running copies.** Every release has two for a
+while, and a maximum over both lets a healthy copy hide the other. These records look at
+each copy by its name, and the pages and the alerts both read them:
+
+- `site:valley_table_copies_unread:count` is how many copies are ready for visitors but
+  didn't give Prometheus all their numbers.
+- `site:valley_table_copies_behind:count` is how many give visitors an older edition than
+  the newest one. It has no value when nobody knows.
 
 **Use the records for charts of requests and response times.** Each release starts
 about 460 new series, so adding up two weeks of them takes 7 to 14 seconds for one
 chart. `route:valley_table_requests:increase15s` and
 `route:valley_table_request_seconds:p95_1h` keep one line for each kind of page.
 With them, every page was loaded over 14 made-up days of four releases each, on a
-Prometheus with the live limits. The slowest answer took about 4 seconds, and
-Prometheus grew by less than 80 MiB.
+Prometheus with the live limits. The slowest answer took about 5 seconds, and
+Prometheus grew by about 80 MiB.
 
 The request numbers are estimates, added up from rates over five minutes. They include
 bots, page files and AI assistants, so they are not people. Each point of a response
 time covers the hour before it.
 
-If a panel says "No data":
+If a panel says "No data" or "Not known":
 
-- **Everything except Running copies:** look at Site numbers on the Alerts page. "Not
-  read" or no value means that the live pods don't serve the port, or that the
-  network rule is missing.
+- **Everything except Running copies:** look at the Alerts page. When Site numbers says
+  "Not all read", a ready pod doesn't serve the port or leaves numbers out, or the network
+  rule is missing. When Cluster report says "Not read", kube-state-metrics is the cause.
 - **Live site and Older copy:** `kube_deployment_status_replicas_available` is missing.
 - **The dashed lines under Memory:** `kube_pod_container_resource_limits` is missing.
 

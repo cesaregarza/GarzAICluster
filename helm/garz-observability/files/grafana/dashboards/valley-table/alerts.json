@@ -29,6 +29,7 @@
       "fieldConfig": {
         "defaults": {
           "noValue": "No data",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}]},
           "mappings": [
             {"type": "value", "options": {"0": {"text": "None", "color": "green", "index": 0}}},
             {"type": "range", "options": {"from": 1, "to": null, "result": {"color": "red", "index": 9}}}
@@ -55,12 +56,42 @@
       "id": 2,
       "type": "stat",
       "title": "Site numbers",
-      "description": "Not read means the alerts on errors, editions and paid calls are blind: check the metrics port and the network rule for it.",
+      "description": "Not all read means the alerts on errors, editions and paid calls miss at least one ready copy: check its metrics port and the network rule for it.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 6, "y": 0},
       "fieldConfig": {
         "defaults": {
+          "noValue": "Not known",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}]},
+          "mappings": [
+            {"type": "value", "options": {"0": {"text": "All read", "color": "green", "index": 0}}},
+            {
+              "type": "range",
+              "options": {"from": 1, "to": null, "result": {"text": "Not all read", "color": "red", "index": 9}}
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [{"refId": "A", "expr": "site:valley_table_copies_unread:count", "instant": true, "range": false}]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Cluster report",
+      "description": "Not read means nobody would notice the site going down: check kube-state-metrics.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0},
+      "fieldConfig": {
+        "defaults": {
           "noValue": "No data",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}]},
           "mappings": [
             {
               "type": "value",
@@ -82,41 +113,11 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(up{job=\"kubernetes-pods\",namespace=\"garz-ai\",pod=~\"mcallen-editions-.*\"})",
+          "expr": "max(up{job=\"kube-state-metrics\"}) and count(kube_deployment_status_replicas_available{job=\"kube-state-metrics\"}) and count(kube_pod_status_ready{job=\"kube-state-metrics\"}) or vector(0)",
           "instant": true,
           "range": false
         }
       ]
-    },
-    {
-      "id": 3,
-      "type": "stat",
-      "title": "Cluster report",
-      "description": "Not read means nobody would notice the site going down: check kube-state-metrics.",
-      "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0},
-      "fieldConfig": {
-        "defaults": {
-          "noValue": "No data",
-          "mappings": [
-            {
-              "type": "value",
-              "options": {
-                "0": {"text": "Not read", "color": "red", "index": 0},
-                "1": {"text": "Read", "color": "green", "index": 1}
-              }
-            }
-          ]
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "textMode": "value",
-        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
-      },
-      "targets": [{"refId": "A", "expr": "max(up{job=\"kube-state-metrics\"})", "instant": true, "range": false}]
     },
     {
       "id": 4,
@@ -128,6 +129,7 @@
       "fieldConfig": {
         "defaults": {
           "noValue": "No data",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}]},
           "mappings": [
             {
               "type": "value",
@@ -250,14 +252,14 @@
       "gridPos": {"h": 10, "w": 12, "x": 12, "y": 3},
       "options": {
         "mode": "markdown",
-        "content": "- **The site is down** Visitors get no answer. [Running copies](/d/valley-table-copies?${__url_time_range})\n- **Too many errors** At least 5 faults in 15 minutes, and over about 5% of requests. [Traffic and speed](/d/valley-table-traffic?${__url_time_range})\n- **Edition not served** A newer edition has waited for 5 minutes. An old guide alone never alerts. [Guide data](/d/valley-table-guide?${__url_time_range})\n- **Paid limit near** One copy has made 80% of its calls for a day. At 100% it stops them for a while. [Paid features](/d/valley-table-paid?${__url_time_range})\n- **Numbers can't be read** Don't trust the other alerts until this clears. The second timeline below shows what is missing."
+        "content": "- **The site is down** Visitors get no answer. [Running copies](/d/valley-table-copies?${__url_time_range})\n- **Too many errors** At least 5 faults in 15 minutes, and over about 5% of requests. [Traffic and speed](/d/valley-table-traffic?${__url_time_range})\n- **Edition not served** A copy has served an older edition for 5 minutes. An old guide alone never alerts. [Guide data](/d/valley-table-guide?${__url_time_range})\n- **Paid limit near** One copy has made 80% of its calls for a day. At 100% it stops them for a while. [Paid features](/d/valley-table-paid?${__url_time_range})\n- **Numbers can't be read** A ready copy or the cluster was not read. Don't trust the other alerts until this clears. The second timeline below shows what is missing."
       }
     },
     {
       "id": 7,
       "type": "state-timeline",
       "title": "Past alerts",
-      "description": "A row that keeps coming back needs a lasting fix: the page linked above has the details for the same time.",
+      "description": "A row that keeps coming back needs a lasting fix: the page linked above has the details for the same time. Where a row is empty, Prometheus wasn't running.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 7, "w": 24, "x": 0, "y": 13},
       "fieldConfig": {
@@ -288,27 +290,27 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableDown\",alertstate=\"firing\"}[$__interval])) or vector(0)",
+          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableDown\",alertstate=\"firing\"}[$__interval])) or 0 * max(max_over_time(up{job=\"prometheus\"}[$__interval]))",
           "legendFormat": "The site is down"
         },
         {
           "refId": "B",
-          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableErrors\",alertstate=\"firing\"}[$__interval])) or vector(0)",
+          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableErrors\",alertstate=\"firing\"}[$__interval])) or 0 * max(max_over_time(up{job=\"prometheus\"}[$__interval]))",
           "legendFormat": "Too many errors"
         },
         {
           "refId": "C",
-          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableEditionNotServed\",alertstate=\"firing\"}[$__interval])) or vector(0)",
+          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableEditionNotServed\",alertstate=\"firing\"}[$__interval])) or 0 * max(max_over_time(up{job=\"prometheus\"}[$__interval]))",
           "legendFormat": "Edition not served"
         },
         {
           "refId": "D",
-          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTablePaidFeatureNearLimit\",alertstate=\"firing\"}[$__interval])) or vector(0)",
+          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTablePaidFeatureNearLimit\",alertstate=\"firing\"}[$__interval])) or 0 * max(max_over_time(up{job=\"prometheus\"}[$__interval]))",
           "legendFormat": "Paid limit near"
         },
         {
           "refId": "E",
-          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableNumbersMissing\",alertstate=\"firing\"}[$__interval])) or vector(0)",
+          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableNumbersMissing\",alertstate=\"firing\"}[$__interval])) or 0 * max(max_over_time(up{job=\"prometheus\"}[$__interval]))",
           "legendFormat": "Numbers can't be read"
         }
       ]
@@ -317,7 +319,7 @@
       "id": 8,
       "type": "state-timeline",
       "title": "What Prometheus could read",
-      "description": "While a row is red, silence from the alerts means nothing: check that pod and the network rule for it.",
+      "description": "While a row is red or empty, silence from the alerts means nothing: check that pod and the network rule for it.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 6, "w": 24, "x": 0, "y": 20},
       "fieldConfig": {
@@ -348,12 +350,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(min_over_time(up{job=\"kubernetes-pods\",namespace=\"garz-ai\",pod=~\"mcallen-editions-.*\"}[$__interval]))",
-          "legendFormat": "Site numbers"
+          "expr": "max(max_over_time(site:valley_table_copies_unread:count[$__interval])) == bool 0",
+          "legendFormat": "Every ready copy's numbers"
         },
         {
           "refId": "B",
-          "expr": "max(min_over_time(up{job=\"kube-state-metrics\"}[$__interval]))",
+          "expr": "max(min_over_time(up{job=\"kube-state-metrics\"}[$__interval])) and count(kube_deployment_status_replicas_available{job=\"kube-state-metrics\"}) and count(kube_pod_status_ready{job=\"kube-state-metrics\"}) or vector(0)",
           "legendFormat": "Cluster report"
         },
         {

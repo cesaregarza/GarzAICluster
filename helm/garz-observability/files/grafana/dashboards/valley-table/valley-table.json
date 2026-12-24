@@ -29,6 +29,7 @@
       "fieldConfig": {
         "defaults": {
           "noValue": "No data",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}]},
           "mappings": [
             {"type": "value", "options": {"0": {"text": "Down", "color": "red", "index": 0}}},
             {
@@ -65,6 +66,7 @@
       "fieldConfig": {
         "defaults": {
           "noValue": "No data",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}]},
           "mappings": [
             {"type": "value", "options": {"0": {"text": "None", "color": "green", "index": 0}}},
             {"type": "range", "options": {"from": 1, "to": null, "result": {"color": "red", "index": 9}}}
@@ -91,18 +93,23 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Newest edition served",
-      "description": "No means visitors may see older facts: Guide data names the reason.",
+      "title": "Copies up to date",
+      "description": "No means a copy serves an older edition, so some visitors may see older facts. Not known means a ready copy wasn't read. Guide data and Alerts say more.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0},
       "fieldConfig": {
         "defaults": {
-          "noValue": "No data",
+          "noValue": "Not known",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}]},
           "mappings": [
             {"type": "value", "options": {"0": {"text": "Yes", "color": "green", "index": 0}}},
             {
               "type": "range",
-              "options": {"from": 1, "to": null, "result": {"text": "No", "color": "red", "index": 9}}
+              "options": {"from": 1, "to": 9, "result": {"text": "Not known", "color": "orange", "index": 5}}
+            },
+            {
+              "type": "range",
+              "options": {"from": 10, "to": null, "result": {"text": "No", "color": "red", "index": 9}}
             }
           ],
           "links": [{"title": "Open Guide data", "url": "/d/valley-table-guide?${__url_time_range}"}]
@@ -118,7 +125,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(max(valley_table_edition_saved{job=\"kubernetes-pods\",namespace=\"garz-ai\"}) > bool max(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"}) or vector(0)) + max(valley_table_edition_problem{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
+          "expr": "10 * (site:valley_table_copies_behind:count > 0) or site:valley_table_copies_behind:count + site:valley_table_copies_unread:count",
           "instant": true,
           "range": false
         }
@@ -134,12 +141,17 @@
       "fieldConfig": {
         "defaults": {
           "noValue": "No data",
-          "unit": "percent",
-          "decimals": 0,
           "thresholds": {
             "mode": "absolute",
-            "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 80}, {"color": "red", "value": 100}]
+            "steps": [
+              {"color": "orange", "value": null},
+              {"color": "green", "value": 0},
+              {"color": "orange", "value": 80},
+              {"color": "red", "value": 100}
+            ]
           },
+          "unit": "percent",
+          "decimals": 0,
           "links": [{"title": "Open Paid features", "url": "/d/valley-table-paid?${__url_time_range}"}]
         },
         "overrides": []
@@ -263,7 +275,12 @@
           "noValue": "No data",
           "thresholds": {
             "mode": "absolute",
-            "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 1}, {"color": "red", "value": 3}]
+            "steps": [
+              {"color": "orange", "value": null},
+              {"color": "green", "value": 0},
+              {"color": "orange", "value": 1},
+              {"color": "red", "value": 3}
+            ]
           },
           "links": [{"title": "Open Running copies", "url": "/d/valley-table-copies?${__url_time_range}"}]
         },
