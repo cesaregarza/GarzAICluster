@@ -1,0 +1,628 @@
+{
+  "uid": "valley-table-traffic",
+  "title": "Traffic and speed",
+  "description": "What visitors ask for, what fails, and how long answers take. Numbers go back 15 days, because Prometheus keeps no more.",
+  "tags": ["valley-table"],
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5m",
+  "time": {"from": "now-24h", "to": "now"},
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": ["valley-table"],
+      "title": "",
+      "asDropdown": false,
+      "keepTime": true,
+      "includeVars": false,
+      "targetBlank": false
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "page",
+        "label": "Kind of page",
+        "type": "custom",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "query": "Home page : home, Restaurant pages : place, Searches : search, Similar dishes : similar_dishes, Drive time : drive_time, AI assistants : mcp, Scripts, styles and pictures : files, Unknown addresses : other, Guide for the home page : guide, Whole guide : data, Privacy and terms : pages",
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Requests",
+      "description": "A sudden drop is as odd as a jump: the chart below shows when it began and which kind of page it is.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 0, "y": 0},
+      "fieldConfig": {"defaults": {"noValue": "No data", "unit": "locale", "decimals": 0}, "overrides": []},
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\"}[$__range]))",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Failed answers",
+      "description": "Over 1% is bad: the table at the end shows which kind of page fails, and Faults per hour shows when.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 6, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "percent",
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 1}, {"color": "red", "value": 5}]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * (sum(increase(valley_table_requests_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",route!=\"health\",route=~\"$page\",status=~\"500|503\"}[$__range])) or vector(0)) / sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\"}[$__range]))",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Typical answer",
+      "description": "Half of all answers start within this time, so a rise means the whole site is slower: look at CPU on Running copies.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0},
+      "fieldConfig": {"defaults": {"noValue": "No data", "unit": "s"}, "overrides": []},
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(valley_table_request_seconds_bucket{job=\"kubernetes-pods\",namespace=\"garz-ai\",route!=\"health\",route=~\"$page\"}[$__range])))",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Slowest 5% of answers",
+      "description": "One answer in twenty takes at least this long: the three charts of slow answers show which kind of page it is.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 18, "y": 0},
+      "fieldConfig": {"defaults": {"noValue": "No data", "unit": "s"}, "overrides": []},
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(valley_table_request_seconds_bucket{job=\"kubernetes-pods\",namespace=\"garz-ai\",route!=\"health\",route=~\"$page\"}[$__range])))",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Requests per hour",
+      "description": "One color that grows alone means one part of the site is being used, or misused: unknown addresses are mostly bots.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 9, "w": 24, "x": 0, "y": 3},
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0,
+          "color": {"mode": "palette-classic"},
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": -1,
+            "barWidthFactor": 0.8,
+            "fillOpacity": 100,
+            "lineWidth": 0,
+            "stacking": {"mode": "normal", "group": "A"},
+            "axisSoftMax": 4
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "home"},
+            "properties": [
+              {"id": "displayName", "value": "Home page"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "place"},
+            "properties": [
+              {"id": "displayName", "value": "Restaurant pages"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "search"},
+            "properties": [
+              {"id": "displayName", "value": "Searches"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "similar_dishes"},
+            "properties": [
+              {"id": "displayName", "value": "Similar dishes"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#d28e05"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "drive_time"},
+            "properties": [
+              {"id": "displayName", "value": "Drive time"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e24d8b"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "mcp"},
+            "properties": [
+              {"id": "displayName", "value": "AI assistants"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#9887ef"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "files"},
+            "properties": [
+              {"id": "displayName", "value": "Files and data"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#6b6b6b"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "other"},
+            "properties": [
+              {"id": "displayName", "value": "Unknown addresses"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#a3a3a3"}}
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "calcs": []},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"home\"}[1h]))",
+          "legendFormat": "home"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"place\"}[1h]))",
+          "legendFormat": "place"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"search\"}[1h]))",
+          "legendFormat": "search"
+        },
+        {
+          "refId": "D",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"similar_dishes\"}[1h]))",
+          "legendFormat": "similar_dishes"
+        },
+        {
+          "refId": "E",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"drive_time\"}[1h]))",
+          "legendFormat": "drive_time"
+        },
+        {
+          "refId": "F",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"mcp\"}[1h]))",
+          "legendFormat": "mcp"
+        },
+        {
+          "refId": "G",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"files|guide|data|pages\"}[1h]))",
+          "legendFormat": "files"
+        },
+        {
+          "refId": "H",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"other\"}[1h]))",
+          "legendFormat": "other"
+        }
+      ],
+      "interval": "1h"
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Slowest 5% of pages",
+      "description": "Over a second is slow: if every line rises together, look at CPU on Running copies.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 12},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {"mode": "palette-classic"},
+          "custom": {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never"}
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "home"},
+            "properties": [
+              {"id": "displayName", "value": "Home page"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "place"},
+            "properties": [
+              {"id": "displayName", "value": "Restaurant pages"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "search"},
+            "properties": [
+              {"id": "displayName", "value": "Searches"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "rest"},
+            "properties": [
+              {"id": "displayName", "value": "Slowest of the rest"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#a3a3a3"}}
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "calcs": []},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "route:valley_table_request_seconds:p95_1h{route=~\"$page\",route=~\"home|place|search\"}",
+          "legendFormat": "{{route}}"
+        },
+        {
+          "refId": "B",
+          "expr": "max(route:valley_table_request_seconds:p95_1h{route=~\"$page\",route=~\"files|guide|data|pages|other\"})",
+          "legendFormat": "rest"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Slowest 5% for AI assistants",
+      "description": "Over a second is slow: an assistant can ask for much more at once than a page does, so compare its requests above.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 12},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {"mode": "palette-classic"},
+          "custom": {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never"}
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "mcp"},
+            "properties": [
+              {"id": "displayName", "value": "AI assistants"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#9887ef"}}
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "calcs": []},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "route:valley_table_request_seconds:p95_1h{route=~\"$page\",route=\"mcp\"}",
+          "legendFormat": "{{route}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Slowest 5% of paid features",
+      "description": "These wait for outside services, so a rise is usually theirs: Paid features shows whether calls also fail.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 12},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {"mode": "palette-classic"},
+          "custom": {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never"}
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "similar_dishes"},
+            "properties": [
+              {"id": "displayName", "value": "Similar dishes"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#d28e05"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "drive_time"},
+            "properties": [
+              {"id": "displayName", "value": "Drive time"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e24d8b"}}
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "calcs": []},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "route:valley_table_request_seconds:p95_1h{route=~\"$page\",route=~\"similar_dishes|drive_time\"}",
+          "legendFormat": "{{route}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Faults per hour",
+      "description": "A bar in most hours is bad, even where the visitor still got an answer: the site's log names the error. The filter doesn't change this chart.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 13, "w": 12, "x": 0, "y": 20},
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0,
+          "color": {"mode": "palette-classic"},
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": -1,
+            "barWidthFactor": 0.8,
+            "fillOpacity": 100,
+            "lineWidth": 0,
+            "stacking": {"mode": "normal", "group": "A"},
+            "axisSoftMax": 4
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "place"},
+            "properties": [
+              {"id": "displayName", "value": "Restaurant pages"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "mcp"},
+            "properties": [
+              {"id": "displayName", "value": "AI assistants"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#9887ef"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "similar_dishes"},
+            "properties": [
+              {"id": "displayName", "value": "Similar dishes"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#d28e05"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "drive_time"},
+            "properties": [
+              {"id": "displayName", "value": "Drive time"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e24d8b"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "crash"},
+            "properties": [
+              {"id": "displayName", "value": "No answer at all"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#d9d9d9"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "metrics"},
+            "properties": [
+              {"id": "displayName", "value": "Counting"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#6b6b6b"}}
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "calcs": []},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"place\"}[1h]))",
+          "legendFormat": "place"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"mcp\"}[1h]))",
+          "legendFormat": "mcp"
+        },
+        {
+          "refId": "C",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"similar_dishes\"}[1h]))",
+          "legendFormat": "similar_dishes"
+        },
+        {
+          "refId": "D",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"drive_time\"}[1h]))",
+          "legendFormat": "drive_time"
+        },
+        {
+          "refId": "E",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"crash\"}[1h]))",
+          "legendFormat": "crash"
+        },
+        {
+          "refId": "F",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"metrics\"}[1h]))",
+          "legendFormat": "metrics"
+        }
+      ],
+      "interval": "1h"
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Each kind of page",
+      "description": "Look for failures and for one kind that is much slower than usual: choose it in the filter above to see it alone. Slowest is the time that one answer in twenty passes.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 13, "w": 12, "x": 12, "y": 20},
+      "fieldConfig": {
+        "defaults": {"noValue": "No data", "custom": {"align": "auto", "minWidth": 78}},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "Kind of page"},
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "home": {"text": "Home page", "index": 0},
+                      "place": {"text": "Restaurant pages", "index": 1},
+                      "search": {"text": "Searches", "index": 2},
+                      "similar_dishes": {"text": "Similar dishes", "index": 3},
+                      "drive_time": {"text": "Drive time", "index": 4},
+                      "mcp": {"text": "AI assistants", "index": 5},
+                      "files": {"text": "Scripts, styles and pictures", "index": 6},
+                      "other": {"text": "Unknown addresses", "index": 7},
+                      "guide": {"text": "Guide for the home page", "index": 8},
+                      "data": {"text": "Whole guide", "index": 9},
+                      "pages": {"text": "Privacy and terms", "index": 10}
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "Requests"},
+            "properties": [{"id": "unit", "value": "locale"}, {"id": "decimals", "value": 0}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "Failed"},
+            "properties": [{"id": "unit", "value": "locale"}, {"id": "decimals", "value": 0}]
+          },
+          {"matcher": {"id": "byName", "options": "Typical"}, "properties": [{"id": "unit", "value": "s"}]},
+          {"matcher": {"id": "byName", "options": "Slowest"}, "properties": [{"id": "unit", "value": "s"}]},
+          {
+            "matcher": {"id": "byName", "options": "Kind of page"},
+            "properties": [{"id": "custom.width", "value": 200}]
+          }
+        ]
+      },
+      "options": {"showHeader": true, "cellHeight": "sm"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (route) (sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\"}[$__range]))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (route) (increase(valley_table_requests_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",route!=\"health\",route=~\"$page\",status=~\"500|503\"}[$__range]))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.5, sum by (route, le) (rate(valley_table_request_seconds_bucket{job=\"kubernetes-pods\",namespace=\"garz-ai\",route!=\"health\",route=~\"$page\"}[$__range]))) >= 0",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "D",
+          "expr": "histogram_quantile(0.95, sum by (route, le) (rate(valley_table_request_seconds_bucket{job=\"kubernetes-pods\",namespace=\"garz-ai\",route!=\"health\",route=~\"$page\"}[$__range]))) >= 0",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {"id": "merge", "options": {}},
+        {
+          "id": "filterFieldsByName",
+          "options": {"include": {"names": ["route", "Value #A", "Value #B", "Value #C", "Value #D"]}}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {"route": 0, "Value #A": 1, "Value #B": 2, "Value #C": 3, "Value #D": 4},
+            "renameByName": {
+              "route": "Kind of page",
+              "Value #A": "Requests",
+              "Value #B": "Failed",
+              "Value #C": "Typical",
+              "Value #D": "Slowest"
+            }
+          }
+        },
+        {"id": "sortBy", "options": {"sort": [{"field": "Requests", "desc": true}]}}
+      ]
+    },
+    {
+      "id": 11,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {"h": 2, "w": 24, "x": 0, "y": 33},
+      "options": {"mode": "markdown", "content": "Numbers go back 15 days, because Prometheus keeps no more."}
+    }
+  ]
+}
