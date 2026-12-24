@@ -75,6 +75,9 @@ resources:
 # Change only serve to route the existing Service once the new pods are verified.
 editions:
   serve: true
+  # The live web pods answer /metrics on this port for Prometheus. An image from before the app's --metrics-port
+  # option does not start with it, so empty this in the same change that goes back to one.
+  metricsPort: 9109
   # Independently approved SHA-256 of rules.json. Empty removes the mount and all settings.
   conventionsSha256: "4572e6b738d7f4f6a7c16cb9680ce6c3ab2b639b222284e98b22a9a9b4c8de61"
   # Optional evidence digest. Empty requires an exact match with the approved guide.
