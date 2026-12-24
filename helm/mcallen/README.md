@@ -62,12 +62,16 @@ alone may also open connections to the database's port.
 
 ### Before the first step
 
-1. **The image.** `tables.image.digest` and `tables.image.sourceRevision` come
-   from the app's release script, as for the other two.
-2. **The Secret** `tables.database.secretName` in `garz-ai`, provisioned outside
-   this repository. It has two keys: `tables.database.connection` with the
-   connection string, and `tables.database.certificate` with the certificate of
-   the authority that signed the database's. The login may only read. The
+1. **The images.** `tables.image.digest` and `tables.image.sourceRevision` come
+   from the app's release script, as for the other two. The same release has the
+   old site's program too, and a reader is built from the same commit. Have both
+   ready: the way back needs them (step 3).
+2. **The Secret** `tables.database.secretName` in `garz-ai`. It comes from this
+   repository's encrypted file `secrets/garz-ai/mcallen-tables.enc.yaml`, which
+   has to be merged and synced first. It has two keys:
+   `tables.database.connection` with the connection string, and
+   `tables.database.certificate` with the certificate of the authority that
+   signed the database's. The login may only read. The
    string must say `sslmode=verify-full` and
    `sslrootcert=<tables.database.directory>/<tables.database.certificate>`. The
    site has no other setting for this. Without them it also talks to a server
@@ -96,7 +100,13 @@ fill the tables and measure the new pods between steps 1 and 2.
 | --- | --- | --- | --- |
 | 1. The new deployment beside the old one | `tables.enabled: true`, with the values above | Adds `mcallen-tables`. No visitor reaches it. Its pods answer `/healthz`, but `/readyz` only once the tables are filled | `tables.enabled: false` removes it |
 | 2. Move the visitors | `serve: tables` | Changes the Service's selector and nothing else | `serve: editions`, at once, as long as the old copies run |
-| 3. Stop the old one | `editions.replicaCount: 0` | Changes that number and nothing else | `editions.replicaCount: 1`. Wait until the pod is ready, about a minute. Only then `serve: editions`, in a second merge, or visitors get errors for that minute |
+| 3. Stop the old one | `editions.replicaCount: 0`, and in the same change `editions.image` and `editions.reader` of the new release | Stops the old pods. The new images start nothing yet | `editions.replicaCount: 1`. Wait until the pod is ready, about a minute. Only then `serve: editions`, in a second merge, or visitors get errors for that minute |
+
+**Why step 3 changes the images.** The old pods take files of up to 4,000,000
+bytes and only a guide with at least one checked dish. The guide can outgrow that
+in its tables. The old site's program in the new release takes 16,000,000 bytes
+and any guide. Until step 3 nothing changes in the tables, so the old pods are
+good enough until then.
 
 Going back only moves visitors. The old site doesn't have what was published
 in the tables since. The same document says how to bring that along, and that
