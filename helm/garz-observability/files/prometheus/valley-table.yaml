@@ -1,16 +1,21 @@
 # Two records for the Valley Table dashboards, and the site's alerts.
 groups:
   # Every release starts about 460 new series, so adding up two weeks of them takes too long while a dashboard opens.
-  # These keep one line for each kind of page. The cluster's own health checks are not visitors and are left out.
+  # These keep one line for each kind of page. The cluster's own health checks are left out.
   - name: valley-table-recording
     interval: 15s
+    # This repository's limit for one record. The site has 11 kinds of page here, fixed in its code, so 20 leaves room.
+    # Above it Prometheus drops the whole record: its charts go empty, and PrometheusRuleEvaluationFailures alerts.
     limit: 20
     rules:
-      # The requests in one interval. Added up over any stretch of time, they are the requests in it.
+      # An estimate of the requests in one interval, from the rate over five minutes. Added up over a stretch of time it
+      # comes close to the requests in it. Restarts, gaps and the ends of the stretch blur it. It also counts bots, page
+      # files and AI assistants, so these are not people.
       - record: route:valley_table_requests:increase15s
         expr: |
           15 * sum by (route) (rate(valley_table_requests_total{job="kubernetes-pods",namespace="garz-ai",route!="health"}[5m]))
 
+      # The time that one answer in twenty passed in the past hour.
       - record: route:valley_table_request_seconds:p95_1h
         expr: |
           histogram_quantile(0.95, sum by (route, le) (
@@ -57,7 +62,7 @@ groups:
           service: valley-table
         annotations:
           summary: Valley Table has too many errors
-          description: At least 5 faults in 15 minutes, and more than one for every 20 visitor requests.
+          description: At least 5 faults in 15 minutes, and more than one for about every 20 requests.
           dashboard: https://grafana.garz.ai/d/valley-table-traffic
 
       - alert: ValleyTableEditionNotServed
@@ -77,6 +82,7 @@ groups:
           dashboard: https://grafana.garz.ai/d/valley-table-guide
 
       - alert: ValleyTablePaidFeatureNearLimit
+        # Each running copy counts its own calls and has its own limit, so this is one copy's window and not the spending.
         expr: |
           max by (feature) (
             valley_table_paid_calls_last_day{job="kubernetes-pods",namespace="garz-ai"}
@@ -87,8 +93,8 @@ groups:
           severity: warning
           service: valley-table
         annotations:
-          summary: Valley Table is close to a daily limit for paid calls
-          description: "{{ $labels.feature }} has used {{ $value | humanizePercentage }} of its daily calls. At the limit the site stops making them until older calls are a day old. The rest of the site keeps working."
+          summary: A copy of Valley Table is close to its daily limit for paid calls
+          description: "In one running copy, {{ $labels.feature }} has used {{ $value | humanizePercentage }} of that copy's calls for a day. At the limit the copy stops making them until older calls are a day old. The rest of the site keeps working. This is not the total spending."
           dashboard: https://grafana.garz.ai/d/valley-table-paid
 
       - alert: ValleyTableNumbersMissing

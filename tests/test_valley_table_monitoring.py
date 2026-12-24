@@ -81,9 +81,9 @@ class ValleyTableMonitoringTests(unittest.TestCase):
             words = " ".join(panel["options"]["content"] for panel in page["panels"] if panel["type"] == "text")
             self.assertIn(f"Numbers go back {kept.removesuffix('d')} days", words, page["title"])
 
-    def test_the_paid_page_says_what_its_counts_are(self) -> None:
+    def test_the_paid_page_says_whose_limits_it_shows(self) -> None:
         self.assertEqual(self.pages["valley-table-paid"]["panels"][0]["options"]["content"],
-                         "**These counts are for one running copy since it last started. They are not a spending cap.**")
+                         "**Each running copy has its own limits, and starts counting again when it restarts. They are not a cap on the total spending.**")
 
     def test_every_query_is_about_valley_table(self) -> None:
         for panel, target in self.queries():
@@ -92,7 +92,7 @@ class ValleyTableMonitoringTests(unittest.TestCase):
             for metric, labels in found:
                 self.assertTrue(about_valley_table(metric, labels) or f"{metric}{{{labels}}}" in MONITORING, f"{panel}: {metric}{{{labels}}}")
 
-    def test_the_clusters_own_checks_are_never_counted_as_visitors(self) -> None:
+    def test_the_clusters_own_checks_are_never_counted_as_requests(self) -> None:
         expressions = [target["expr"] for _, target in self.queries()] + [rule["expr"] for rule in self.rules]
         counted = [labels for expression in expressions for metric, labels in selectors(expression)
                    if metric.startswith(("valley_table_requests_total", "valley_table_request_seconds"))]

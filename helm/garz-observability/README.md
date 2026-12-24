@@ -81,6 +81,10 @@ With them, every page was loaded over 14 made-up days of four releases each, on 
 Prometheus with the live limits. The slowest answer took about 4 seconds, and
 Prometheus grew by less than 80 MiB.
 
+The request numbers are estimates, added up from rates over five minutes. They include
+bots, page files and AI assistants, so they are not people. Each point of a response
+time covers the hour before it.
+
 If a panel says "No data":
 
 - **Everything except Running copies:** look at Site numbers on the Alerts page. "Not

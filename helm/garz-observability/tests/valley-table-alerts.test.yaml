@@ -261,7 +261,7 @@ tests:
           - exp_labels: {severity: warning, service: valley-table}
             exp_annotations:
               summary: Valley Table has too many errors
-              description: At least 5 faults in 15 minutes, and more than one for every 20 visitor requests.
+              description: At least 5 faults in 15 minutes, and more than one for about every 20 requests.
               dashboard: https://grafana.garz.ai/d/valley-table-traffic
       - {eval_time: 60m, alertname: ValleyTableErrors, exp_alerts: []}
 
@@ -275,7 +275,7 @@ tests:
     alert_rule_test:
       - {eval_time: 20m, alertname: ValleyTableErrors, exp_alerts: []}
 
-  - name: ten faults among hundreds of visitor requests are silent
+  - name: ten faults among hundreds of requests are silent
     interval: 1m
     input_series:
       - series: 'valley_table_requests_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",route="search",status="200"}'
@@ -306,7 +306,7 @@ tests:
           - exp_labels: {severity: warning, service: valley-table}
             exp_annotations:
               summary: Valley Table has too many errors
-              description: At least 5 faults in 15 minutes, and more than one for every 20 visitor requests.
+              description: At least 5 faults in 15 minutes, and more than one for about every 20 requests.
               dashboard: https://grafana.garz.ai/d/valley-table-traffic
 
   - name: a paid feature at four fifths of its daily limit alerts by name, and one just under it doesn't
@@ -327,7 +327,20 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, service: valley-table, feature: similar_dishes}
             exp_annotations:
-              summary: Valley Table is close to a daily limit for paid calls
-              description: similar_dishes has used 80% of its daily calls. At the limit the site stops making them until older calls are a day old. The rest of the site keeps working.
+              summary: A copy of Valley Table is close to its daily limit for paid calls
+              description: In one running copy, similar_dishes has used 80% of that copy's calls for a day. At the limit the copy stops making them until older calls are a day old. The rest of the site keeps working. This is not the total spending.
               dashboard: https://grafana.garz.ai/d/valley-table-paid
       - {eval_time: 65m, alertname: ValleyTablePaidFeatureNearLimit, exp_alerts: []}
+
+  - name: two copies that each used half of their own calls are silent, because every copy has its own limit
+    interval: 1m
+    input_series:
+      - *limit
+      - series: 'valley_table_paid_daily_limit{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",feature="similar_dishes"}'
+        values: '300x120'
+      - series: 'valley_table_paid_calls_last_day{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",feature="similar_dishes"}'
+        values: '150x120'
+      - series: 'valley_table_paid_calls_last_day{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",feature="similar_dishes"}'
+        values: '150x120'
+    alert_rule_test:
+      - {eval_time: 30m, alertname: ValleyTablePaidFeatureNearLimit, exp_alerts: []}

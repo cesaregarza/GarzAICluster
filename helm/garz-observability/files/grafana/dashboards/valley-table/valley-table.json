@@ -127,8 +127,8 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Daily paid limit used",
-      "description": "At 100% the site stops making that call for a while: Paid features shows which one is closest.",
+      "title": "Paid limit, per copy",
+      "description": "This is the copy and the feature closest to a daily limit, not the total spending. At 100% that copy stops the calls for a while: Paid features shows which.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 18, "y": 0},
       "fieldConfig": {
@@ -162,8 +162,8 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Visitor requests",
-      "description": "A sudden drop is as odd as a jump: Traffic and speed shows which kind of page changed. The cluster's own checks are not counted.",
+      "title": "Estimated requests",
+      "description": "A sudden drop is as odd as a jump: Traffic and speed shows which kind of page changed. Bots, page files and AI assistants count too, so these are not people.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 0, "y": 3},
       "fieldConfig": {
@@ -225,7 +225,7 @@
       "id": 7,
       "type": "stat",
       "title": "Slowest 5% of pages",
-      "description": "Over a second is slow, because one page in twenty takes at least this long: Traffic and speed shows which kind.",
+      "description": "Over a second is slow, because one page in twenty took at least this long in the chosen time: Traffic and speed shows which kind.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 12, "y": 3},
       "fieldConfig": {
@@ -386,14 +386,14 @@
       "gridPos": {"h": 9, "w": 12, "x": 12, "y": 6},
       "options": {
         "mode": "markdown",
-        "content": "- **[Traffic and speed](/d/valley-table-traffic?${__url_time_range})** What people ask for, what fails and how long answers take.\n- **[Paid features](/d/valley-table-paid?${__url_time_range})** Calls to outside services, against each limit.\n- **[Guide data](/d/valley-table-guide?${__url_time_range})** Which edition is served, and what the guide is missing.\n- **[Running copies](/d/valley-table-copies?${__url_time_range})** Memory, CPU, restarts and releases.\n- **[Alerts](/d/valley-table-alerts?${__url_time_range})** What fired, what it means, and whether messages go out.\n\nNumbers go back 15 days, because Prometheus keeps no more."
+        "content": "- **[Traffic and speed](/d/valley-table-traffic?${__url_time_range})** What is asked for, what fails and how long answers take.\n- **[Paid features](/d/valley-table-paid?${__url_time_range})** Calls to outside services, against each copy's own limits.\n- **[Guide data](/d/valley-table-guide?${__url_time_range})** Which edition is served, and what the guide is missing.\n- **[Running copies](/d/valley-table-copies?${__url_time_range})** Memory, CPU, restarts and releases.\n- **[Alerts](/d/valley-table-alerts?${__url_time_range})** What fired, what it means, and whether messages go out.\n\nNumbers go back 15 days, because Prometheus keeps no more."
       }
     },
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Visitor requests per hour",
-      "description": "An empty stretch means no visitors or no numbers: Alerts shows whether Prometheus could read the site then. The last bar is the hour so far.",
+      "title": "Estimated requests per hour",
+      "description": "An empty or low stretch means few requests or missing numbers: Alerts shows whether Prometheus could read the site then. The last bar is the hour so far.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 7, "w": 24, "x": 0, "y": 15},
       "fieldConfig": {

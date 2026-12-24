@@ -4,7 +4,7 @@ rule_files:
 evaluation_interval: 15s
 
 tests:
-  - name: the records count every visitor request once, over a release and without the health checks
+  - name: the record comes close to the number of requests, over a release and without the health checks
     interval: 15s
     input_series:
       # One request every 15 seconds for an hour, and then the same from the next copy.

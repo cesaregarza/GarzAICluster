@@ -1,7 +1,7 @@
 {
   "uid": "valley-table-paid",
   "title": "Paid features",
-  "description": "Calls to paid outside services, against each limit. Numbers go back 15 days, because Prometheus keeps no more.",
+  "description": "Calls to paid outside services, against each copy's own limits. Numbers go back 15 days, because Prometheus keeps no more.",
   "tags": ["valley-table"],
   "schemaVersion": 39,
   "version": 1,
@@ -27,14 +27,14 @@
       "gridPos": {"h": 2, "w": 24, "x": 0, "y": 0},
       "options": {
         "mode": "markdown",
-        "content": "**These counts are for one running copy since it last started. They are not a spending cap.**"
+        "content": "**Each running copy has its own limits, and starts counting again when it restarts. They are not a cap on the total spending.**"
       }
     },
     {
       "id": 2,
       "type": "bargauge",
-      "title": "Daily limit used",
-      "description": "Orange means over 80% of the last 24 hours' limit, and at 100% the site stops making that call: the chart below shows how fast it got there.",
+      "title": "Daily limit used by one copy",
+      "description": "Orange means over 80% of its calls for 24 hours, and at 100% the copy stops making them: the chart below shows how fast it got there. With two copies, this is the one closer to its limit.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 9, "x": 0, "y": 2},
       "fieldConfig": {
@@ -86,7 +86,7 @@
       "id": 3,
       "type": "table",
       "title": "Each feature",
-      "description": "Refused means a limit was full and a visitor went without, and no answer means a call was spent for nothing: the charts below show when.",
+      "description": "Refused means a limit was full and a visitor went without, and no answer means a call was spent for nothing: the charts below show when. The last 24 hours and the limit are for one copy.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 15, "x": 9, "y": 2},
       "fieldConfig": {
@@ -172,8 +172,8 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Daily limit used over time",
-      "description": "A line at 100% means the feature is off until older calls are a day old, and a drop to zero is a new copy that starts counting again: Running copies shows releases.",
+      "title": "Daily limit used by one copy, over time",
+      "description": "A line at 100% means the feature is off in that copy until older calls are a day old, and a drop to zero is a new copy that starts counting again: Running copies shows releases.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 24, "x": 0, "y": 10},
       "fieldConfig": {
@@ -232,7 +232,7 @@
       "id": 5,
       "type": "timeseries",
       "title": "Calls per hour",
-      "description": "A jump without more visitors is bad: compare it with Requests per hour on Traffic and speed. The last bar is the hour so far.",
+      "description": "A jump without more requests is bad: compare it with Estimated requests per hour on Traffic and speed. This adds up every copy. The last bar is the hour so far.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 8, "x": 0, "y": 18},
       "fieldConfig": {
@@ -291,7 +291,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Refused per hour, by limit",
-      "description": "Any refusal means a limit was full and someone went without the feature: the day limit lasts longest, so check Daily limit used. The last bar is the hour so far.",
+      "description": "Any refusal means a copy's limit was full and someone went without the feature: the day limit lasts longest, so check Daily limit used by one copy. The last bar is the hour so far.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 8, "x": 8, "y": 18},
       "fieldConfig": {

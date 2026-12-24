@@ -1,7 +1,7 @@
 {
   "uid": "valley-table-traffic",
   "title": "Traffic and speed",
-  "description": "What visitors ask for, what fails, and how long answers take. Numbers go back 15 days, because Prometheus keeps no more.",
+  "description": "What is asked for, what fails, and how long answers take. Numbers go back 15 days, because Prometheus keeps no more.",
   "tags": ["valley-table"],
   "schemaVersion": 39,
   "version": 1,
@@ -36,8 +36,8 @@
     {
       "id": 1,
       "type": "stat",
-      "title": "Requests",
-      "description": "A sudden drop is as odd as a jump: the chart below shows when it began and which kind of page it is.",
+      "title": "Estimated requests",
+      "description": "A sudden drop is as odd as a jump: the chart below shows when it began and which kind of page it is. Bots, page files and AI assistants count too, so these are not people.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 0, "y": 0},
       "fieldConfig": {"defaults": {"noValue": "No data", "unit": "locale", "decimals": 0}, "overrides": []},
@@ -94,7 +94,7 @@
       "id": 3,
       "type": "stat",
       "title": "Typical answer",
-      "description": "Half of all answers start within this time, so a rise means the whole site is slower: look at CPU on Running copies.",
+      "description": "Half of all answers in the chosen time started within this, so a rise means the whole site is slower: look at CPU on Running copies.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0},
       "fieldConfig": {"defaults": {"noValue": "No data", "unit": "s"}, "overrides": []},
@@ -117,7 +117,7 @@
       "id": 4,
       "type": "stat",
       "title": "Slowest 5% of answers",
-      "description": "One answer in twenty takes at least this long: the three charts of slow answers show which kind of page it is.",
+      "description": "One answer in twenty in the chosen time took at least this long: the three charts of slow answers show which kind of page it is.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 18, "y": 0},
       "fieldConfig": {"defaults": {"noValue": "No data", "unit": "s"}, "overrides": []},
@@ -139,7 +139,7 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Requests per hour",
+      "title": "Estimated requests per hour",
       "description": "One color that grows alone means one part of the site is being used, or misused: unknown addresses are mostly bots. The last bar is the hour so far.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 9, "w": 24, "x": 0, "y": 3},
@@ -269,7 +269,7 @@
       "id": 6,
       "type": "timeseries",
       "title": "Slowest 5% of pages",
-      "description": "Over a second is slow: if every line rises together, look at CPU on Running copies.",
+      "description": "Over a second is slow: if every line rises together, look at CPU on Running copies. Each point covers the hour before it.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 8, "x": 0, "y": 12},
       "fieldConfig": {
@@ -331,7 +331,7 @@
       "id": 7,
       "type": "timeseries",
       "title": "Slowest 5% for AI assistants",
-      "description": "Over a second is slow: an assistant can ask for much more at once than a page does, so compare its requests above.",
+      "description": "Over a second is slow: an assistant can ask for much more at once than a page does, so compare its requests above. Each point covers the hour before it.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 8, "x": 8, "y": 12},
       "fieldConfig": {
@@ -367,7 +367,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Slowest 5% of paid features",
-      "description": "These wait for outside services, so a rise is usually theirs: Paid features shows whether calls also fail.",
+      "description": "These wait for outside services, so a rise is usually theirs: Paid features shows whether calls also fail. Each point covers the hour before it.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 8, "x": 16, "y": 12},
       "fieldConfig": {
@@ -515,7 +515,7 @@
       "id": 10,
       "type": "table",
       "title": "Each kind of page",
-      "description": "Look for failures and for one kind that is much slower than usual: choose it in the filter above to see it alone. Slowest is the time that one answer in twenty passes.",
+      "description": "Look for failures and for one kind that is much slower than usual: choose it in the filter above to see it alone. Requests are estimates. Slowest is the time that one answer in twenty passed in the chosen time.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 13, "w": 12, "x": 12, "y": 20},
       "fieldConfig": {
