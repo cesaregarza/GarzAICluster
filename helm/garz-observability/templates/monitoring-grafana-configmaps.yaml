@@ -65,11 +65,10 @@ data:
       "ripple" (dict "file" "files/grafana/dashboards/ripple.json" "dataKey" "ripple-performance.json")
       "api-usage" (dict "file" "files/grafana/dashboards/api-usage.json" "dataKey" "api-usage-pipeline.json")
       "data-pipeline" (dict "file" "files/grafana/dashboards/data-pipeline.json" "dataKey" "data-pipelines.json")
-      "valley-table" (dict "file" "files/grafana/dashboards/valley-table.json" "dataKey" "valley-table.json")
     -}}
 {{- range $dashboard := .Values.monitoring.grafana.dashboards }}
   {{- $info := index $dashboardFiles $dashboard.name }}
-  {{- if $info }}
+  {{- if or $info $dashboard.directory }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -78,8 +77,15 @@ metadata:
   labels:
     {{- include "garzObservability.componentLabels" (dict "component" (printf "grafana-dashboard-%s" $dashboard.name) "root" $root) | nindent 4 }}
 data:
+  {{- if $dashboard.directory }}
+  {{- range $path, $content := $root.Files.Glob (printf "files/grafana/dashboards/%s/*.json" $dashboard.directory) }}
+  {{ base $path }}: |
+{{ $content | toString | indent 4 }}
+  {{- end }}
+  {{- else }}
   {{ default (index $info "dataKey") $dashboard.dataKey }}: |
 {{ ($root.Files.Get (index $info "file")) | indent 4 }}
+  {{- end }}
 ---
   {{- end }}
 {{- end }}

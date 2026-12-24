@@ -685,6 +685,8 @@ data:
               summary: Grafana is unreachable
               description: Grafana metrics endpoint has been unreachable for 5 minutes.
 
+  valley-table.yaml: |
+{{ .Files.Get "files/prometheus/valley-table.yaml" | indent 4 }}
   query-safety-recording-rules.yaml: |
     groups:
       - name: splattop-query-safety-recording

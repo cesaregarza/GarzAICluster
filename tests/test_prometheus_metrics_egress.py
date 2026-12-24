@@ -10,6 +10,13 @@ from ruamel.yaml import YAML
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def pod_labels(chart: str, deployment: str) -> dict[str, str]:
+    """The labels a chart gives the pods of one deployment."""
+    rendered = subprocess.run(["helm", "template", chart, f"helm/{chart}"], cwd=ROOT, check=True, text=True, capture_output=True).stdout
+    [found] = [doc for doc in YAML(typ="safe").load_all(rendered) if doc and doc["kind"] == "Deployment" and doc["metadata"]["name"] == deployment]
+    return found["spec"]["template"]["metadata"]["labels"]
+
+
 def render(*overrides: str, production: bool = True) -> list[dict]:
     command = ["helm", "template", "splattop-prod", "helm/garz-observability"]
     if production:
@@ -57,6 +64,16 @@ class PrometheusMetricsEgressTests(unittest.TestCase):
                 "app.kubernetes.io/instance": "agent-control-plane",
                 "app.kubernetes.io/component": "api",
             }, [{"protocol": "TCP", "port": 9090}])])
+
+    def test_the_restaurant_guides_live_pods_and_no_others_are_read(self) -> None:
+        policy = next(doc for doc in self.production if doc["metadata"]["name"] == "prometheus-ingress-egress")
+        rules = [rule for rule in policy["spec"]["egress"] if "garz-ai" in str(rule.get("to"))]
+        self.assertEqual([rule["ports"] for rule in rules], [[{"protocol": "TCP", "port": 9109}]])
+        [[peer]] = [rule["to"] for rule in rules]
+        self.assertEqual(peer["namespaceSelector"], {"matchLabels": {"kubernetes.io/metadata.name": "garz-ai"}})
+        wanted = peer["podSelector"]["matchLabels"].items()
+        self.assertLessEqual(wanted, pod_labels("mcallen", "mcallen-editions").items())
+        self.assertFalse(wanted <= pod_labels("mcallen", "mcallen").items())
 
     def test_node_metrics_allow_only_prometheus_to_node_metrics_port(self) -> None:
         policy = next(doc for doc in self.production if doc["metadata"]["name"] == "prometheus-egress-node-metrics")

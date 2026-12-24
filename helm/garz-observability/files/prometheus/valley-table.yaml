@@ -1,0 +1,186 @@
+# Records for the Valley Table dashboards and alerts, and the alerts themselves.
+groups:
+  - name: valley-table-recording
+    interval: 15s
+    # This repository's limit for one record. The site has 11 kinds of page here, fixed in its code, so 20 leaves room.
+    # Above it Prometheus drops the whole record: its charts go empty, and PrometheusRuleEvaluationFailures alerts.
+    limit: 20
+    rules:
+      # Every release starts about 460 new series, so adding up two weeks of them takes too long while a dashboard opens.
+      # The first two records keep one line for each kind of page. The cluster's own health checks are left out.
+
+      # An estimate of the requests in one interval, from the rate over five minutes. Added up over a stretch of time it
+      # comes close to the requests in it. Restarts, gaps and the ends of the stretch blur it. It also counts bots, page
+      # files and AI assistants, so these are not people.
+      - record: route:valley_table_requests:increase15s
+        expr: |
+          15 * sum by (route) (rate(valley_table_requests_total{job="kubernetes-pods",namespace="garz-ai",route!="health"}[5m]))
+
+      # The time that one answer in twenty passed in the past hour.
+      - record: route:valley_table_request_seconds:p95_1h
+        expr: |
+          histogram_quantile(0.95, sum by (route, le) (
+            rate(valley_table_request_seconds_bucket{job="kubernetes-pods",namespace="garz-ai",route!="health"}[1h])
+          ))
+
+      # The dashboards and the alerts share the last three of these, so they can't disagree. They look at each copy by its
+      # name, because a maximum over all copies lets a healthy one hide another. They are 0 only when that is certain. No
+      # value means that nobody knows, and that alerts too.
+
+      # The copies whose whole page Prometheus has just read. The page answered now, with both edition numbers and with the
+      # site's own count of numbers that it couldn't give. That count stood still for five minutes.
+      - record: pod:valley_table_page_read:whole
+        expr: |
+          max by (pod) (up{job="kubernetes-pods",namespace="garz-ai",pod=~"mcallen-editions-.*"}) == 1
+            and on (pod)
+          valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai"}
+            and on (pod)
+          valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"}
+            and on (pod)
+          valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",kind="metrics"}
+            and on (pod)
+          increase(valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",kind="metrics"}[5m]) == 0
+
+      # Here only while the cluster's report is complete: it has numbers on deployments, and it says of each copy that
+      # Prometheus sees whether it is ready. The value itself means nothing.
+      - record: site:valley_table_cluster_report:complete
+        expr: |
+          count(kube_deployment_status_replicas_available{job="kube-state-metrics"})
+            unless on ()
+          (
+            up{job="kubernetes-pods",namespace="garz-ai",pod=~"mcallen-editions-.*"}
+              unless on (pod)
+            kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"}
+          )
+
+      # The copies that are ready for visitors. The cluster counts them twice, by their names and for the deployment. Either
+      # count can lag, so the larger one holds. If a complete report has neither, the site was taken away, and that is 0 too.
+      - record: site:valley_table_copies_ready:count
+        expr: |
+          max(
+            count(kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1)
+              or
+            sum by (deployment) (kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"})
+          )
+            or on ()
+          0 * site:valley_table_cluster_report:complete
+
+      # The same copies, less the ones among them that were read whole. There is no value unless the report is complete.
+      - record: site:valley_table_copies_unread:count
+        expr: |
+          site:valley_table_copies_ready:count
+            - (
+              count(
+                kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1
+                  and on (pod)
+                pod:valley_table_page_read:whole
+              )
+                or on ()
+              vector(0)
+            )
+            and on ()
+          site:valley_table_cluster_report:complete
+
+      # The ready copies that give visitors an older edition than the newest one that reached any copy, or that name a reason
+      # why they can't serve it. So a copy that never heard of the new edition counts too. It is 0 only when there is a ready
+      # copy and every one was read whole.
+      - record: site:valley_table_copies_behind:count
+        expr: |
+          count(
+            kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1
+              and on (pod)
+            (
+              valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"}
+                < on () group_left ()
+              max(valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai"})
+                or on (pod)
+              max by (pod) (valley_table_edition_problem{job="kubernetes-pods",namespace="garz-ai"}) == 1
+            )
+          )
+            or on ()
+          0 * (
+            site:valley_table_copies_unread:count == 0
+              and on ()
+            count(kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1)
+          )
+
+  # An old guide is not a fault: a check that finds nothing new to publish is a good result. No alert here looks at
+  # the guide's age.
+  - name: valley-table-alerts
+    rules:
+      - alert: ValleyTableDown
+        # The site's metrics page answers even when the site isn't ready, so this asks the cluster. When nobody knows whether
+        # a copy is ready, that is a fault for the last alert.
+        expr: site:valley_table_copies_ready:count == 0
+        for: 3m
+        labels:
+          severity: critical
+          service: valley-table
+        annotations:
+          summary: Valley Table is down
+          description: For 3 minutes the cluster has reported no ready copy of the site, neither by name nor in the deployment's count. If the alert on missing numbers fires too, the site may still be up.
+          dashboard: https://grafana.garz.ai/d/valley-table-copies
+
+      - alert: ValleyTableErrors
+        # This counts faults by kind and not 5xx answers. A paid search that keeps failing behind a normal page is a
+        # fault, and a 501 for a bot's odd request is not. A guide that won't load is retried every few seconds and has
+        # its own alert below.
+        expr: |
+          round(sum(increase(valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",kind!~"guide_load|metrics"}[15m]))) >= 5
+            and
+          sum(increase(valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",kind!~"guide_load|metrics"}[15m]))
+            > 0.05 *
+          sum(increase(valley_table_requests_total{job="kubernetes-pods",namespace="garz-ai",route!="health"}[15m]))
+        for: 5m
+        labels:
+          severity: warning
+          service: valley-table
+        annotations:
+          summary: Valley Table has too many errors
+          description: At least 5 faults in 15 minutes, and more than one for about every 20 requests.
+          dashboard: https://grafana.garz.ai/d/valley-table-traffic
+
+      - alert: ValleyTableEditionNotServed
+        # The site picks up a new edition within seconds of its arrival, so 5 minutes is a fault.
+        expr: site:valley_table_copies_behind:count > 0
+        for: 5m
+        labels:
+          severity: warning
+          service: valley-table
+        annotations:
+          summary: A copy of Valley Table doesn't serve the newest edition
+          description: For 5 minutes at least one copy of the site has served an older edition than the newest one, or only the guide built into it. Some visitors may see older facts.
+          dashboard: https://grafana.garz.ai/d/valley-table-guide
+
+      - alert: ValleyTablePaidFeatureNearLimit
+        # Each running copy counts its own calls and has its own limit, so this is one copy's window and not the spending.
+        expr: |
+          max by (feature) (
+            valley_table_paid_calls_last_day{job="kubernetes-pods",namespace="garz-ai"}
+              / valley_table_paid_daily_limit{job="kubernetes-pods",namespace="garz-ai"}
+          ) >= 0.8
+        for: 5m
+        labels:
+          severity: warning
+          service: valley-table
+        annotations:
+          summary: A copy of Valley Table is close to its daily limit for paid calls
+          description: "In one running copy, {{ $labels.feature }} has used {{ $value | humanizePercentage }} of that copy's calls for a day. At the limit the copy stops making them until older calls are a day old. The rest of the site keeps working. This is not the total spending."
+          dashboard: https://grafana.garz.ai/d/valley-table-paid
+
+      - alert: ValleyTableNumbersMissing
+        # The alerts above only know what Prometheus can read: each copy's own page for errors, editions and paid calls,
+        # and the cluster's report for the site being down. The second half is for when nobody knows how many copies were
+        # read, because a part of that report is missing.
+        expr: |
+          site:valley_table_copies_unread:count > 0
+            or on ()
+          absent(site:valley_table_copies_unread:count)
+        for: 10m
+        labels:
+          severity: warning
+          service: valley-table
+        annotations:
+          summary: Prometheus can't read all of Valley Table's numbers
+          description: The site itself may be fine, but for 10 minutes Prometheus has not read every number of every ready copy, or not the cluster's report. While this lasts, the other Valley Table alerts can't be trusted, even when they are silent.
+          dashboard: https://grafana.garz.ai/d/valley-table-alerts

@@ -56,28 +56,58 @@ too. The share itself is kept, and works again if the setting is turned on.
 The files in `files/grafana/dashboards` fill two Grafana folders:
 
 - **Archive** holds the splat.top dashboards. That site is shut down.
-- **Valley Table** holds the state of the restaurant guide's pods.
+- **Valley Table** holds six linked pages on the restaurant guide, one for each file
+  in `valley-table`. Start with the page of the same name.
 
 Changing a file replaces whatever was edited in Grafana. The edited version stays
 in the dashboard's version history. Dashboards made by hand are never touched.
 
-After a sync that changes the Valley Table dashboard, check every panel:
+### Valley Table
 
-| Panel | `mcallen-editions` | `mcallen` |
-| --- | --- | --- |
-| Live site | Up | not shown |
-| Older copy | not shown | Ready, or Off when it is scaled to zero |
-| Restarts in the last 24 hours | counted together: 0, unless `kubectl -n garz-ai get pods` shows recent restarts | counted together |
-| Memory | solid lines for `web` and `reader`, near `kubectl -n garz-ai top pod --containers` | one solid line for `web` |
-| CPU | lines for `web` and `reader` | one line for `web` |
+- The guide's own numbers, named `valley_table_…`, come from port 9109 of its live
+  web pods. `metricsEgress` in `values-prod.yaml` lets Prometheus reach that port.
+- Memory, CPU, restarts and readiness come from the cluster.
+- `files/prometheus/valley-table.yaml` holds the alerts and the records.
+  `tests/valley-table-*.test.yaml` try them out.
 
-Memory also shows each container's limit from `helm/mcallen` as a dashed line. Two
-metric names are used nowhere else in this repository, so check them first if
-something is missing:
+To add a page, put a file with the tag `valley-table` in the folder. A sync shows it
+without a restart. A colored tile needs orange as its first threshold. Grafana takes that
+color when a value is missing, and green when there is no threshold.
 
-- `kube_deployment_status_replicas_available`, if one of the first two panels
-  says "No data".
-- `kube_pod_container_resource_limits`, if the dashed lines are missing.
+**Use the records for anything about the running copies.** Every release has two for a
+while, and a maximum over both lets a healthy copy hide the other. These records look at
+each copy by its name, and the pages and the alerts both read them:
+
+- `site:valley_table_copies_ready:count` is how many ready copies the cluster reports. At
+  0 the pages and the alert call the site down.
+- `site:valley_table_copies_unread:count` is how many of them didn't give Prometheus all
+  their numbers.
+- `site:valley_table_copies_behind:count` is how many of them serve an older edition than
+  the newest one.
+
+They are 0 only when that is certain. When nobody knows they have no value, and then the
+alert on missing numbers fires too. `scripts/verify_valley_table_copies.py` tries every
+situation of two copies against a plain definition of all three.
+
+**Use the records for charts of requests and response times.** Each release starts
+about 460 new series, so adding up two weeks of them takes 7 to 14 seconds for one
+chart. `route:valley_table_requests:increase15s` and
+`route:valley_table_request_seconds:p95_1h` keep one line for each kind of page.
+With them, every page was loaded over 14 made-up days of four releases each, on a
+Prometheus with the live limits. The slowest answer took about 5 seconds, and
+Prometheus grew by about 80 MiB.
+
+The request numbers are estimates, added up from rates over five minutes. They include
+bots, page files and AI assistants, so they are not people. Each point of a response
+time covers the hour before it.
+
+If a panel says "No data" or "Not known":
+
+- **Everything except Running copies:** look at the Alerts page. When Site numbers says
+  "Not all read", a ready pod doesn't serve the port or leaves numbers out, or the network
+  rule is missing. When Cluster report says "Not read", kube-state-metrics is the cause.
+- **Live site and Older copy:** `kube_deployment_status_replicas_available` is missing.
+- **The dashed lines under Memory:** `kube_pod_container_resource_limits` is missing.
 
 ## Updating Grafana
 

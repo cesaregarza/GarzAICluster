@@ -134,9 +134,11 @@ spec:
         - name: grafana-dashboard-{{ .name }}
           configMap:
             name: {{ default (printf "%s-grafana-dashboard-%s" $fullName .name) .configMapName }}
+            {{- if not .directory }}
             items:
               - key: {{ $dataKey }}
                 path: {{ $dataKey }}
+            {{- end }}
         {{- end }}
         - name: grafana-tmp
           emptyDir: {}

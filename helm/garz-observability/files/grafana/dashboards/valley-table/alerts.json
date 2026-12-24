@@ -1,0 +1,451 @@
+{
+  "uid": "valley-table-alerts",
+  "title": "Alerts",
+  "description": "What fired, what it means, and whether the messages went out. Numbers go back 15 days, because Prometheus keeps no more.",
+  "tags": ["valley-table"],
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": {"from": "now-24h", "to": "now"},
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": ["valley-table"],
+      "title": "",
+      "asDropdown": false,
+      "keepTime": true,
+      "includeVars": false,
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Alerts firing",
+      "description": "Any number here needs a look: the list below names them.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 0, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}]},
+          "mappings": [
+            {"type": "value", "options": {"0": {"text": "None", "color": "green", "index": 0}}},
+            {"type": "range", "options": {"from": 1, "to": null, "result": {"color": "red", "index": 9}}}
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count(ALERTS{alertname=~\"ValleyTable.*\",alertstate=\"firing\"}) or vector(0)",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Site numbers",
+      "description": "Not all read means the alerts on errors, editions and paid calls miss at least one ready copy: check its metrics port and the network rule for it.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 6, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not known",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}]},
+          "mappings": [
+            {"type": "value", "options": {"0": {"text": "All read", "color": "green", "index": 0}}},
+            {
+              "type": "range",
+              "options": {"from": 1, "to": null, "result": {"text": "Not all read", "color": "red", "index": 9}}
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [{"refId": "A", "expr": "site:valley_table_copies_unread:count", "instant": true, "range": false}]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Cluster report",
+      "description": "Not read means nobody would notice the site going down: check kube-state-metrics.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}]},
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {"text": "Not read", "color": "red", "index": 0},
+                "1": {"text": "Read", "color": "green", "index": 1}
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(up{job=\"kube-state-metrics\"}) and count(kube_deployment_status_replicas_available{job=\"kube-state-metrics\"}) and count(kube_pod_status_ready{job=\"kube-state-metrics\"}) or vector(0)",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Alertmanager",
+      "description": "Not read means alerts may fire without a message: check the Alertmanager pod.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 18, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "thresholds": {"mode": "absolute", "steps": [{"color": "orange", "value": null}]},
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {"text": "Not read", "color": "red", "index": 0},
+                "1": {"text": "Read", "color": "green", "index": 1}
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [{"refId": "A", "expr": "max(up{job=\"alertmanager\"})", "instant": true, "range": false}]
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Firing now",
+      "description": "Anything listed here needs a look: the Alerts page says what each one means and what to do.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 10, "w": 12, "x": 0, "y": 3},
+      "fieldConfig": {
+        "defaults": {"noValue": "Nothing is firing", "custom": {"align": "auto", "minWidth": 78}},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "Alert"},
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ValleyTableDown": {"text": "The site is down", "index": 0},
+                      "ValleyTableErrors": {"text": "Too many errors", "index": 1},
+                      "ValleyTableEditionNotServed": {"text": "Edition not served", "index": 2},
+                      "ValleyTablePaidFeatureNearLimit": {"text": "Paid limit near", "index": 3},
+                      "ValleyTableNumbersMissing": {"text": "Numbers can't be read", "index": 4}
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {"matcher": {"id": "byName", "options": "Alert"}, "properties": [{"id": "custom.width", "value": 170}]},
+          {
+            "matcher": {"id": "byName", "options": "Since"},
+            "properties": [{"id": "unit", "value": "dateTimeFromNow"}, {"id": "custom.minWidth", "value": 110}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "Feature"},
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "similar_dishes": {"text": "Similar dishes", "index": 0},
+                      "dish_check": {"text": "Dish check", "index": 1},
+                      "drive_time": {"text": "Drive time", "index": 2}
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "Severity"},
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "critical": {"text": "Critical", "color": "red", "index": 0},
+                      "warning": {"text": "Warning", "color": "orange", "index": 1}
+                    }
+                  }
+                ]
+              },
+              {"id": "custom.cellOptions", "value": {"type": "color-text"}}
+            ]
+          }
+        ]
+      },
+      "options": {"showHeader": true, "cellHeight": "sm"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * (ALERTS_FOR_STATE{alertname=~\"ValleyTable.*\"} and on (alertname, feature) ALERTS{alertname=~\"ValleyTable.*\",alertstate=\"firing\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {"id": "filterFieldsByName", "options": {"include": {"names": ["alertname", "feature", "severity", "Value"]}}},
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {"alertname": 0, "feature": 1, "severity": 2, "Value": 3},
+            "renameByName": {"alertname": "Alert", "feature": "Feature", "severity": "Severity", "Value": "Since"}
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "text",
+      "title": "What each alert means",
+      "transparent": false,
+      "gridPos": {"h": 10, "w": 12, "x": 12, "y": 3},
+      "options": {
+        "mode": "markdown",
+        "content": "- **The site is down** The cluster reports no ready copy. With **Numbers can't be read** on too, the site may still be up. [Running copies](/d/valley-table-copies?${__url_time_range})\n- **Too many errors** At least 5 faults in 15 minutes, and over about 5% of requests. [Traffic and speed](/d/valley-table-traffic?${__url_time_range})\n- **Edition not served** A copy has served an older edition for 5 minutes. An old guide alone never alerts. [Guide data](/d/valley-table-guide?${__url_time_range})\n- **Paid limit near** One copy has made 80% of its calls for a day. At 100% it stops them for a while. [Paid features](/d/valley-table-paid?${__url_time_range})\n- **Numbers can't be read** A ready copy or the cluster was not read. Don't trust the other alerts until this clears. The second timeline below shows what is missing."
+      }
+    },
+    {
+      "id": 7,
+      "type": "state-timeline",
+      "title": "Past alerts",
+      "description": "A row that keeps coming back needs a lasting fix: the page linked above has the details for the same time. Where a row is empty, Prometheus wasn't running.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 7, "w": 24, "x": 0, "y": 13},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {"text": "Quiet", "color": "#2c3036", "index": 0},
+                "1": {"text": "Firing", "color": "red", "index": 1}
+              }
+            }
+          ],
+          "color": {"mode": "fixed", "fixedColor": "#2c3036"},
+          "custom": {"fillOpacity": 85, "lineWidth": 0}
+        },
+        "overrides": []
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "never",
+        "alignValue": "left",
+        "rowHeight": 0.7,
+        "legend": {"displayMode": "list", "placement": "bottom", "showLegend": true},
+        "tooltip": {"mode": "single", "sort": "none"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableDown\",alertstate=\"firing\"}[$__interval])) or 0 * max(max_over_time(up{job=\"prometheus\"}[$__interval]))",
+          "legendFormat": "The site is down"
+        },
+        {
+          "refId": "B",
+          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableErrors\",alertstate=\"firing\"}[$__interval])) or 0 * max(max_over_time(up{job=\"prometheus\"}[$__interval]))",
+          "legendFormat": "Too many errors"
+        },
+        {
+          "refId": "C",
+          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableEditionNotServed\",alertstate=\"firing\"}[$__interval])) or 0 * max(max_over_time(up{job=\"prometheus\"}[$__interval]))",
+          "legendFormat": "Edition not served"
+        },
+        {
+          "refId": "D",
+          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTablePaidFeatureNearLimit\",alertstate=\"firing\"}[$__interval])) or 0 * max(max_over_time(up{job=\"prometheus\"}[$__interval]))",
+          "legendFormat": "Paid limit near"
+        },
+        {
+          "refId": "E",
+          "expr": "max(max_over_time(ALERTS{alertname=\"ValleyTableNumbersMissing\",alertstate=\"firing\"}[$__interval])) or 0 * max(max_over_time(up{job=\"prometheus\"}[$__interval]))",
+          "legendFormat": "Numbers can't be read"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "state-timeline",
+      "title": "What Prometheus could read",
+      "description": "While a row is red or empty, silence from the alerts means nothing: check that pod and the network rule for it.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 6, "w": 24, "x": 0, "y": 20},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {"text": "Not read", "color": "red", "index": 0},
+                "1": {"text": "Read", "color": "green", "index": 1}
+              }
+            }
+          ],
+          "color": {"mode": "fixed", "fixedColor": "#2c3036"},
+          "custom": {"fillOpacity": 85, "lineWidth": 0}
+        },
+        "overrides": []
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "never",
+        "alignValue": "left",
+        "rowHeight": 0.7,
+        "legend": {"displayMode": "list", "placement": "bottom", "showLegend": true},
+        "tooltip": {"mode": "single", "sort": "none"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(max_over_time(site:valley_table_copies_unread:count[$__interval])) == bool 0",
+          "legendFormat": "Every ready copy's numbers"
+        },
+        {
+          "refId": "B",
+          "expr": "max(min_over_time(up{job=\"kube-state-metrics\"}[$__interval])) and count(kube_deployment_status_replicas_available{job=\"kube-state-metrics\"}) and count(kube_pod_status_ready{job=\"kube-state-metrics\"}) or vector(0)",
+          "legendFormat": "Cluster report"
+        },
+        {
+          "refId": "C",
+          "expr": "max(min_over_time(up{job=\"alertmanager\"}[$__interval]))",
+          "legendFormat": "Alertmanager"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Messages sent, every app",
+      "description": "None in an hour when something fired is bad: compare Past alerts. Alertmanager counts all apps together. The last bar is the hour so far.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 7, "w": 12, "x": 0, "y": 26},
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0,
+          "color": {"mode": "fixed", "fixedColor": "#338ced"},
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": 1,
+            "barWidthFactor": 0.8,
+            "fillOpacity": 100,
+            "lineWidth": 0,
+            "stacking": {"mode": "normal", "group": "A"},
+            "axisSoftMax": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {"showLegend": false, "displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(alertmanager_notifications_total{job=\"alertmanager\"}[1h] offset -1h))",
+          "legendFormat": "Messages"
+        }
+      ],
+      "interval": "1h"
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Messages failed, every app",
+      "description": "Any bar means a message may not have arrived: Alertmanager's log says why. The last bar is the hour so far.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 7, "w": 12, "x": 12, "y": 26},
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0,
+          "color": {"mode": "fixed", "fixedColor": "#eb6263"},
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": 1,
+            "barWidthFactor": 0.8,
+            "fillOpacity": 100,
+            "lineWidth": 0,
+            "stacking": {"mode": "normal", "group": "A"},
+            "axisSoftMax": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {"showLegend": false, "displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(alertmanager_notifications_failed_total{job=\"alertmanager\"}[1h] offset -1h))",
+          "legendFormat": "Failed messages"
+        }
+      ],
+      "interval": "1h"
+    },
+    {
+      "id": 11,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {"h": 2, "w": 24, "x": 0, "y": 33},
+      "options": {"mode": "markdown", "content": "Numbers go back 15 days, because Prometheus keeps no more."}
+    }
+  ]
+}
