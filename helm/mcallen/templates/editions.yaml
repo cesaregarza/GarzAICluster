@@ -1,5 +1,6 @@
 {{- /* Preserve the original deployment and its selector while staging a second pod. */ -}}
 {{- $config := deepCopy .Values -}}
+{{- $_ := set $config "replicaCount" .Values.editions.replicaCount -}}
 {{- $_ := set $config "image" .Values.editions.image -}}
 {{- $_ := set $config "resources" .Values.editions.resources -}}
 {{- $_ := set $config "hours" (dict "enabled" false) -}}

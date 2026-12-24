@@ -1,5 +1,11 @@
 # mcallen.garz.ai serves Valley Table. The app and its files ship in one container image,
 # built from one commit of the app repository and pinned here by digest.
+
+# The deployment that gets the visitors: mcallen, editions or tables. Only change it when that one's pods are ready.
+# mcallen is the original site. It is not the way back from the other two.
+serve: editions
+
+# Copies of the original mcallen. editions and tables have a number of their own.
 replicaCount: 1
 
 image:
@@ -71,10 +77,9 @@ resources:
     cpu: 200m
     memory: 128Mi
 
-# The second deployment has a separate projection and never mounts weekly hours.
-# Change only serve to route the existing Service once the new pods are verified.
+# The second deployment, mcallen-editions. It has a separate projection and never mounts weekly hours.
 editions:
-  serve: true
+  replicaCount: 1
   # The live web pods answer /metrics on this port for Prometheus. An image from before the app's --metrics-port
   # option does not start with it, so empty this in the same change that goes back to one.
   metricsPort: 9109
@@ -90,6 +95,49 @@ editions:
   reader:
     repository: registry.digitalocean.com/sendouq/valley-table
     digest: "sha256:a2f612fd8d7c292c651782006c7a76de112cb7d6fe336a4f496df80c82b0fa2d"
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# The third deployment, mcallen-tables. It reads the restaurants from the database's tables, so it has no reader, no
+# projection and no weekly hours. The README has the steps that bring it into use.
+tables:
+  enabled: false
+  replicaCount: 1
+  # How long a rollout may take before the cluster calls it failed. It changes only that report, and stops nothing.
+  # A day, because the first pods wait unready until the tables are filled.
+  progressDeadlineSeconds: 86400
+  # The file in the image that starts the site.
+  program: /app/place_server.py
+  image:
+    repository: registry.digitalocean.com/sendouq/valley-table
+    # Both come from the app's release script. They must be set while enabled is true.
+    digest: ""
+    sourceRevision: ""
+    pullPolicy: IfNotPresent
+  database:
+    # An existing Secret, which this chart doesn't create. The pod mounts these two keys as files in directory.
+    secretName: mcallen-tables
+    directory: /run/secrets/tables
+    # The connection string of the login that may only read. It must say sslmode=verify-full and
+    # sslrootcert=<directory>/<certificate>, because without them the connection is not checked.
+    connection: valley-table-reader
+    certificate: ca.crt
+    # The port in that connection string. The web container may open connections to 53, 443 and this port only. It
+    # must be set while enabled is true.
+    port: ""
+  # The restaurants a starting pod may leave out, because it can't serve them, and still get visitors. The app's
+  # README gives the reason for the number, under Metrics.
+  mostHeldBack: 3
+  metricsPort: 9109
+  # Independently approved SHA-256 of rules.json and of places.json. Both or neither. Empty removes the mount and all
+  # settings.
+  conventionsSha256: ""
+  conventionsPlacesSha256: ""
   resources:
     requests:
       cpu: 20m

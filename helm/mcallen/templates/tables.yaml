@@ -1,0 +1,173 @@
+{{- /*
+The site that reads the restaurants from the database's tables. It doesn't use deployment.yaml, because most of that
+template is about what this site doesn't have: the reader, its projection and the weekly hours.
+*/ -}}
+{{- if include "mcallen.tablesEnabled" . }}
+{{- $tables := .Values.tables -}}
+{{- $database := $tables.database -}}
+{{- $databasePort := int $database.port -}}
+{{- if or (lt $databasePort 1) (gt $databasePort 65535) -}}
+{{- fail "tables.database.port must be the database's port while tables.enabled is true" -}}
+{{- end -}}
+{{- $rules := $tables.conventionsSha256 -}}
+{{- $places := $tables.conventionsPlacesSha256 -}}
+{{- include "mcallen.checkDigest" (dict "name" "tables.conventionsSha256" "value" $rules) -}}
+{{- include "mcallen.checkDigest" (dict "name" "tables.conventionsPlacesSha256" "value" $places) -}}
+{{- if ne (empty $rules) (empty $places) -}}
+{{- fail "tables.conventionsSha256 and tables.conventionsPlacesSha256 must both be set or both be empty" -}}
+{{- end -}}
+{{- $conventionsDir := "/var/run/secrets/valley-table-conventions" -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "mcallen.fullname" . }}-tables
+  labels:
+    {{- include "mcallen.labels" . | nindent 4 }}
+spec:
+  replicas: {{ $tables.replicaCount }}
+  revisionHistoryLimit: 3
+  progressDeadlineSeconds: {{ int $tables.progressDeadlineSeconds }}
+  selector:
+    matchLabels:
+      {{- include "mcallen.tablesSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "mcallen.tablesSelector" . | nindent 8 }}
+      annotations:
+        # App commit the pinned image was built from.
+        valley-table.garz.ai/source-revision: {{ include "mcallen.sourceRevision" (dict "Values" $tables) | quote }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ $tables.metricsPort | quote }}
+        prometheus.io/path: /metrics
+    spec:
+      # restrictTCP needs it.
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # Gives the mounted files group 65532 so mode 0440 is readable.
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: {{ include "mcallen.image" (dict "Values" $tables) | quote }}
+          imagePullPolicy: {{ $tables.image.pullPolicy }}
+          command:
+            - python3
+            - -I
+            - -B
+            - -c
+            - |
+              {{- include "mcallen.restrictTCP" (dict "ports" (list 53 443 $databasePort) "names" "DNS, HTTPS and the database") | nindent 14 }}
+            - {{ $tables.program }}
+            - --dsn-file
+            - {{ $database.directory }}/{{ $database.connection }}
+            - --most-held-back
+            - {{ $tables.mostHeldBack | quote }}
+            - --host
+            - 0.0.0.0
+            - --root
+            - /app
+            - --port
+            - {{ .Values.service.targetPort | quote }}
+            - --metrics-port
+            - {{ $tables.metricsPort | quote }}
+          env:
+            {{- if $rules }}
+            - name: VALLEY_TABLE_CONVENTIONS_FILE
+              value: {{ $conventionsDir }}/rules.json
+            - name: VALLEY_TABLE_CONVENTIONS_SHA256
+              value: {{ $rules | quote }}
+            - name: VALLEY_TABLE_CONVENTIONS_PLACES_FILE
+              value: {{ $conventionsDir }}/places.json
+            - name: VALLEY_TABLE_CONVENTIONS_PLACES_SHA256
+              value: {{ $places | quote }}
+            {{- end }}
+            {{- include "mcallen.siteSettings" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.targetPort }}
+              protocol: TCP
+            # On no Service or Ingress. Only the cluster can reach it.
+            - name: metrics
+              containerPort: {{ $tables.metricsPort }}
+              protocol: TCP
+          # Answers while the process runs, with or without restaurants to serve.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 30
+          # Answers 503 while there is no restaurant to serve, so also until the tables are filled.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            # The whole directory, never a subPath, so a new password arrives without a restart.
+            - name: database
+              mountPath: {{ $database.directory }}
+              readOnly: true
+            {{- if $rules }}
+            - name: conventions
+              mountPath: {{ $conventionsDir }}
+              readOnly: true
+            {{- end }}
+            {{- with include "mcallen.keyMounts" . | trim }}
+            {{- . | nindent 12 }}
+            {{- end }}
+          resources:
+            {{- toYaml $tables.resources | nindent 12 }}
+      volumes:
+        - name: database
+          secret:
+            secretName: {{ $database.secretName }}
+            defaultMode: 288  # 0440
+            items:
+              - key: {{ $database.connection }}
+                path: {{ $database.connection }}
+              - key: {{ $database.certificate }}
+                path: {{ $database.certificate }}
+        {{- if $rules }}
+        # Each file has a Secret of its own, named after its digest. The rules can stay while the places change.
+        - name: conventions
+          projected:
+            defaultMode: 288  # 0440
+            sources:
+              - secret:
+                  name: mcallen-conventions-{{ trunc 16 $rules }}
+                  items:
+                    - key: rules.json
+                      path: rules.json
+              - secret:
+                  name: mcallen-conventions-{{ trunc 16 $places }}
+                  items:
+                    - key: places.json
+                      path: places.json
+        {{- end }}
+        {{- with include "mcallen.keyVolumes" . | trim }}
+        {{- . | nindent 8 }}
+        {{- end }}
+{{- end }}
