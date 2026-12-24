@@ -1,0 +1,473 @@
+{
+  "uid": "valley-table-copies",
+  "title": "Running copies",
+  "description": "The two copies of the site: the live one, and the older one kept beside it. The vertical lines mark releases. Numbers go back 15 days, because Prometheus keeps no more.",
+  "tags": ["valley-table"],
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5m",
+  "time": {"from": "now-24h", "to": "now"},
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": ["valley-table"],
+      "title": "",
+      "asDropdown": false,
+      "keepTime": true,
+      "includeVars": false,
+      "targetBlank": false
+    }
+  ],
+  "annotations": {
+    "list": [
+      {
+        "name": "New copies of the live site",
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "enable": true,
+        "hide": false,
+        "iconColor": "#6b6b6b",
+        "step": "2m",
+        "useValueForTime": "on",
+        "expr": "max by (pod) (kube_pod_start_time{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-editions-.*\"}) * 1000",
+        "titleFormat": "New copy started",
+        "textFormat": "{{pod}}",
+        "filter": {"exclude": false, "ids": [5, 6, 7]}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Live site",
+      "description": "Down means no copy is ready for visitors: the charts below show what it was doing just before.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 0, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "mappings": [
+            {"type": "value", "options": {"0": {"text": "Down", "color": "red", "index": 0}}},
+            {
+              "type": "range",
+              "options": {"from": 1, "to": null, "result": {"text": "Up", "color": "green", "index": 9}}
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(kube_deployment_status_replicas_available{job=\"kube-state-metrics\",namespace=\"garz-ai\",deployment=\"mcallen-editions\"})",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Older copy",
+      "description": "Off is no problem while the live site is up: this copy gets no visitors.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 6, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "mappings": [
+            {"type": "value", "options": {"0": {"text": "Off", "color": "text", "index": 0}}},
+            {
+              "type": "range",
+              "options": {"from": 1, "to": null, "result": {"text": "Ready", "color": "green", "index": 9}}
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(kube_deployment_status_replicas_available{job=\"kube-state-metrics\",namespace=\"garz-ai\",deployment=\"mcallen\"})",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Restarts",
+      "description": "Any restart is worth a look, because only a release should stop a copy: the reason is in the last table.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 1}, {"color": "red", "value": 3}]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(round(increase(kube_pod_container_status_restarts_total{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-.*\"}[$__range])))",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Live copy started",
+      "description": "A copy that is newer than the last release was replaced by the cluster: look at the restarts and memory below.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 18, "y": 0},
+      "fieldConfig": {"defaults": {"noValue": "No data", "unit": "dateTimeFromNow"}, "overrides": []},
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(kube_pod_start_time{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-editions-.*\"}) * 1000",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "state-timeline",
+      "title": "Ready for visitors",
+      "description": "Red on the live site means visitors got no answer then: look for a release line or a full memory at the same moment.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 5, "w": 24, "x": 0, "y": 3},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "mappings": [
+            {"type": "value", "options": {"0": {"text": "Not ready", "color": "red", "index": 0}}},
+            {
+              "type": "range",
+              "options": {"from": 1, "to": null, "result": {"text": "Ready", "color": "green", "index": 9}}
+            }
+          ],
+          "color": {"mode": "fixed", "fixedColor": "#2c3036"},
+          "custom": {"fillOpacity": 85, "lineWidth": 0}
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "Older copy"},
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {"type": "value", "options": {"0": {"text": "Off", "color": "#2c3036", "index": 0}}},
+                  {
+                    "type": "range",
+                    "options": {"from": 1, "to": null, "result": {"text": "Ready", "color": "green", "index": 9}}
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "never",
+        "alignValue": "left",
+        "rowHeight": 0.7,
+        "legend": {"displayMode": "list", "placement": "bottom", "showLegend": true},
+        "tooltip": {"mode": "single", "sort": "none"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "min(min_over_time(kube_deployment_status_replicas_available{job=\"kube-state-metrics\",namespace=\"garz-ai\",deployment=\"mcallen-editions\"}[$__interval]))",
+          "legendFormat": "Live site"
+        },
+        {
+          "refId": "B",
+          "expr": "min(min_over_time(kube_deployment_status_replicas_available{job=\"kube-state-metrics\",namespace=\"garz-ai\",deployment=\"mcallen\"}[$__interval]))",
+          "legendFormat": "Older copy"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Memory, with each limit dashed",
+      "description": "A line that climbs to its dashed limit ends in a restart: see Restarts per hour.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 10, "w": 12, "x": 0, "y": 8},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "color": {"mode": "palette-classic"},
+          "custom": {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never"}
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "live site web"},
+            "properties": [
+              {"id": "displayName", "value": "Live site, web"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "live site reader"},
+            "properties": [
+              {"id": "displayName", "value": "Live site, reader"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "older copy web"},
+            "properties": [
+              {"id": "displayName", "value": "Older copy, web"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "live site web limit"},
+            "properties": [
+              {"id": "displayName", "value": "Live site, web, limit"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "live site reader limit"},
+            "properties": [
+              {"id": "displayName", "value": "Live site, reader, limit"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "older copy web limit"},
+            "properties": [
+              {"id": "displayName", "value": "Older copy, web, limit"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byRegexp", "options": "/ limit$/"},
+            "properties": [
+              {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [6, 4]}},
+              {"id": "custom.lineWidth", "value": 1.5},
+              {"id": "custom.hideFrom", "value": {"legend": true, "tooltip": false, "viz": false}}
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (copy, container) (label_replace(label_replace(max_over_time(container_memory_working_set_bytes{job=\"kubernetes-cadvisor\",namespace=\"garz-ai\",pod=~\"mcallen-.*\",container!=\"\",container!=\"POD\"}[$__interval]), \"copy\", \"older copy\", \"pod\", \"mcallen-[^-]+-[^-]+\"), \"copy\", \"live site\", \"pod\", \"mcallen-editions-[^-]+-[^-]+\"))",
+          "legendFormat": "{{copy}} {{container}}"
+        },
+        {
+          "refId": "B",
+          "expr": "max by (copy, container) (label_replace(label_replace(kube_pod_container_resource_limits{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-.*\",resource=\"memory\",unit=\"byte\"}, \"copy\", \"older copy\", \"pod\", \"mcallen-[^-]+-[^-]+\"), \"copy\", \"live site\", \"pod\", \"mcallen-editions-[^-]+-[^-]+\"))",
+          "legendFormat": "{{copy}} {{container}} limit"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "CPU",
+      "description": "A line that stays high makes every page slow: compare Slowest 5% of pages on Traffic and speed. The numbers are cores.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 10, "w": 12, "x": 12, "y": 8},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "color": {"mode": "palette-classic"},
+          "decimals": 3,
+          "custom": {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never"}
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "live site web"},
+            "properties": [
+              {"id": "displayName", "value": "Live site, web"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "live site reader"},
+            "properties": [
+              {"id": "displayName", "value": "Live site, reader"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "older copy web"},
+            "properties": [
+              {"id": "displayName", "value": "Older copy, web"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (copy, container) (label_replace(label_replace(rate(container_cpu_usage_seconds_total{job=\"kubernetes-cadvisor\",namespace=\"garz-ai\",pod=~\"mcallen-.*\",container!=\"\",container!=\"POD\"}[$__rate_interval]), \"copy\", \"older copy\", \"pod\", \"mcallen-[^-]+-[^-]+\"), \"copy\", \"live site\", \"pod\", \"mcallen-editions-[^-]+-[^-]+\"))",
+          "legendFormat": "{{copy}} {{container}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Restarts per hour",
+      "description": "Any bar is worth a look: the table beside it gives the reason. A release starts new copies, which does not count.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 18},
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0,
+          "color": {"mode": "palette-classic"},
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": -1,
+            "barWidthFactor": 0.8,
+            "fillOpacity": 100,
+            "lineWidth": 0,
+            "stacking": {"mode": "normal", "group": "A"},
+            "axisSoftMax": 4
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "live site web"},
+            "properties": [
+              {"id": "displayName", "value": "Live site, web"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "live site reader"},
+            "properties": [
+              {"id": "displayName", "value": "Live site, reader"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "older copy web"},
+            "properties": [
+              {"id": "displayName", "value": "Older copy, web"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#00a888"}}
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "calcs": []},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (copy, container) (label_replace(label_replace(round(increase(kube_pod_container_status_restarts_total{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-.*\"}[1h])), \"copy\", \"older copy\", \"pod\", \"mcallen-[^-]+-[^-]+\"), \"copy\", \"live site\", \"pod\", \"mcallen-editions-[^-]+-[^-]+\"))",
+          "legendFormat": "{{copy}} {{container}}"
+        }
+      ],
+      "interval": "1h"
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Why a container stopped",
+      "description": "OOMKilled means it reached its memory limit, and Error means the program failed: the container's log from just before has more.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 18},
+      "fieldConfig": {
+        "defaults": {"noValue": "Nothing stopped in this time", "custom": {"align": "auto", "minWidth": 78}},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "Copy"},
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {"live site": {"text": "Live site", "index": 0}, "older copy": {"text": "Older copy", "index": 1}}
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {"showHeader": true, "cellHeight": "sm"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (copy, container, reason) (label_replace(label_replace(max_over_time(kube_pod_container_status_last_terminated_reason{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-.*\"}[$__range]) == 1, \"copy\", \"older copy\", \"pod\", \"mcallen-[^-]+-[^-]+\"), \"copy\", \"live site\", \"pod\", \"mcallen-editions-[^-]+-[^-]+\"))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {"id": "filterFieldsByName", "options": {"include": {"names": ["copy", "container", "reason"]}}},
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {"copy": 0, "container": 1, "reason": 2},
+            "renameByName": {"copy": "Copy", "container": "Container", "reason": "Reason"}
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {"h": 2, "w": 24, "x": 0, "y": 26},
+      "options": {"mode": "markdown", "content": "Numbers go back 15 days, because Prometheus keeps no more."}
+    }
+  ]
+}
