@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Back up Grafana's database before an update, start Grafana again, or put a backup back.
+"""Back up Grafana's database before an update, start Grafana again, or go back to a backup.
 
     grafana_volume.py --context CONTEXT backup
-    grafana_volume.py --context CONTEXT start IMAGE
-    grafana_volume.py --context CONTEXT restore RECEIPT [--new-claim NAME]
+    grafana_volume.py --context CONTEXT start RECEIPT IMAGE
+    grafana_volume.py --context CONTEXT restore RECEIPT --new-claim NAME
 
-Grafana keeps everything in one SQLite file on one claim. `backup` stops Grafana, takes a snapshot of the volume and a
-copy of the file beside it, and proves both before anything is updated. It writes a receipt that `restore` needs.
-`start` is a command of its own because Argo leaves a stopped Grafana stopped. It refuses to start the wrong version or
-to share the volume with a helper pod. Every name is new for each attempt, and the first failed check stops everything.
+Grafana keeps everything in one SQLite file on one claim. `backup` stops Grafana, takes a snapshot of the volume, proves
+it on a throwaway claim and writes a receipt with the file's checksum. `restore` makes a new claim from that snapshot.
+Nothing here writes to a volume that Grafana has used.
 
-The chart's README says when to run each one.
+`start` is a command of its own because Argo leaves a stopped Grafana stopped. It starts only the exact file in the
+receipt, so never one that another version has changed or that a restore did not finish.
+
+The first failed check stops everything. The chart's README says when to run each command.
 """
 
 from __future__ import annotations
@@ -27,18 +29,19 @@ from pathlib import Path
 NAMESPACE = "monitoring"
 DEPLOYMENT = "splattop-prod-grafana"
 SNAPSHOT_CLASS = "do-block-storage"
-LASTING_CLASS = "do-block-storage-retain"  # for a claim that replaces a damaged one
+LASTING_CLASS = "do-block-storage-retain"  # for the claim that Grafana goes back to
 HELPER = {"app.kubernetes.io/name": "grafana-volume-helper"}
 # The Python image this chart already runs. Grafana's own image can't check a SQLite file.
 HELPER_IMAGE = "docker.io/library/python@sha256:9534e5a8e315485d4061ed659af0fd78a284c015f9b73661b41d6bab25604534"
-POD_STEPS = Path(__file__).with_name("grafana_volume_pod.py")
+POD_CHECK = Path(__file__).with_name("grafana_volume_pod.py")
 PATIENCE = 300  # seconds for a pod to stop, a snapshot to be ready, or a helper to finish
 PAUSE = 2
 # What to do after a command stopped, whatever stopped it.
 ADVICE = {
-    "backup": "Nothing was updated. If Grafana is stopped, start with the image it had brings it back.",
-    "start": "If Grafana is running but does not get ready, read its log and then roll back as the README says.",
-    "restore": "Do not start Grafana until a restore has succeeded. If the backup on the volume is bad, --new-claim NAME uses the snapshot.",
+    "backup": f"Nothing was written or updated. If Grafana is stopped, bring it back before any sync, once no helper pod is left:\n"
+              f"  kubectl --context {{context}} -n {NAMESPACE} scale deployment/{DEPLOYMENT} --replicas=1",
+    "start": "If Grafana is running but does not get ready, read its log. The README's rollback goes back to the backup.",
+    "restore": "Nothing was written to the old volume. To try again, give another claim name.",
 }
 
 
@@ -134,8 +137,8 @@ def require_free(cluster: Cluster, claim: str) -> None:
         raise Stop(f"these pods must be gone first: {', '.join(left)}")
 
 
-def on_volume(cluster: Cluster, grafana: Grafana, claim: str, *command: str) -> dict:
-    """Run one file step on a claim and return its report. Its pod is gone afterwards."""
+def check_database(cluster: Cluster, grafana: Grafana, claim: str, *expected: str) -> dict:
+    """Check the database on a claim from a pod that can only read it. Returns its checksum and size."""
     user = grafana.container["securityContext"]
     pod = cluster.create({
         "apiVersion": "v1", "kind": "Pod",
@@ -145,11 +148,11 @@ def on_volume(cluster: Cluster, grafana: Grafana, claim: str, *command: str) -> 
             "nodeSelector": grafana.pod.get("nodeSelector", {}),
             "securityContext": {**grafana.pod["securityContext"], "runAsUser": user["runAsUser"], "runAsGroup": user["runAsGroup"]},
             "containers": [{
-                "name": "steps", "image": HELPER_IMAGE, "workingDir": "/volume",
-                "command": ["python3", "-IB", "-c", POD_STEPS.read_text(encoding="utf-8"), *command],
+                "name": "check", "image": HELPER_IMAGE, "workingDir": "/volume",
+                "command": ["python3", "-IB", "-c", POD_CHECK.read_text(encoding="utf-8"), *expected],
                 "securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True, "capabilities": {"drop": ["ALL"]}},
                 "resources": {"requests": {"cpu": "10m", "memory": "64Mi"}, "limits": {"memory": "256Mi"}},
-                "volumeMounts": [{"name": "volume", "mountPath": "/volume"}],
+                "volumeMounts": [{"name": "volume", "mountPath": "/volume", "readOnly": True}],
             }],
             "volumes": [{"name": "volume", "persistentVolumeClaim": {"claimName": claim}}],
         },
@@ -162,7 +165,7 @@ def on_volume(cluster: Cluster, grafana: Grafana, claim: str, *command: str) -> 
         cluster.delete("pod", pod)
     report = json.loads(lines[-1]) if lines and lines[-1].startswith("{") else {"stopped": "\n".join(lines) or "it said nothing"}
     if phase != "Succeeded" or "stopped" in report:
-        raise Stop(f"{command[0]} on {claim}: {report.get('stopped', report)}")
+        raise Stop(f"the check of {claim}: {report.get('stopped', report)}")
     return report
 
 
@@ -204,17 +207,17 @@ def backup(cluster: Cluster, folder: Path) -> None:
     attempt = f"{datetime.now(timezone.utc):%Y%m%d%H%M%S}-{secrets.token_hex(2)}"
 
     stop_grafana(cluster, grafana)
+    say("Checking the database")
+    database = check_database(cluster, grafana, grafana.claim)
     say("Taking a snapshot of the volume")
     snapshot = take_snapshot(cluster, grafana.claim, f"grafana-backup-{attempt}")
-    say("Copying the database and checking the copy")
-    copied = on_volume(cluster, grafana, grafana.claim, "backup", f"grafana.db.backup-{attempt}")
-    say("Restoring the snapshot to a throwaway claim and comparing")
+    say("Restoring the snapshot to a throwaway claim and checking the database there")
     test = claim_from_snapshot(cluster, snapshot["metadata"]["name"], f"grafana-backup-test-{attempt}", claim["spec"]["storageClassName"], size)
-    on_volume(cluster, grafana, test["metadata"]["name"], "check", "grafana.db", copied["sha256"])
+    check_database(cluster, grafana, test["metadata"]["name"], database["sha256"])
     cluster.delete("pvc", test)
 
     receipt = {
-        "attempt": attempt, "image": grafana.image, **copied,
+        "attempt": attempt, "image": grafana.image, **database,
         "claim": grafana.claim, "claim_uid": claim["metadata"]["uid"], "size": size,
         "volume": volume["metadata"]["name"], "reclaim_policy": volume["spec"]["persistentVolumeReclaimPolicy"],
         "snapshot": snapshot["metadata"]["name"], "snapshot_uid": snapshot["metadata"]["uid"],
@@ -224,16 +227,18 @@ def backup(cluster: Cluster, folder: Path) -> None:
     with path.open("x", encoding="utf-8") as file:
         json.dump(receipt, file, indent=2)
     say(json.dumps(receipt, indent=2))
-    say(f"BACKED UP AND PROVED. Keep {path}. Grafana is stopped: sync now, then run start with the new image.")
+    say(f"BACKED UP AND PROVED. Keep {path}. Grafana is stopped: sync now, then run start with this receipt and the new image.")
 
 
-def start(cluster: Cluster, image: str) -> None:
+def start(cluster: Cluster, receipt: dict, image: str) -> None:
     grafana = Grafana(cluster)
     if grafana.image != image:
         raise Stop(f"the Deployment has {grafana.image}, not {image}. Sync the right version first")
     if grafana.replicas:
         raise Stop("Grafana is not stopped")
     require_free(cluster, grafana.claim)
+    say(f"Checking that {grafana.claim} holds the database in the receipt")
+    check_database(cluster, grafana, grafana.claim, receipt["sha256"])
     say(f"Starting Grafana ({image})")
     cluster.run("scale", f"deployment/{DEPLOYMENT}", "--replicas=1")
     pod = until("Grafana to be ready", lambda: ready_pod(cluster, grafana))
@@ -248,52 +253,49 @@ def ready_pod(cluster: Cluster, grafana: Grafana) -> dict | None:
     return None
 
 
-def restore(cluster: Cluster, path: Path, new_claim: str | None) -> None:
-    receipt = json.loads(path.read_text(encoding="utf-8"))
+def restore(cluster: Cluster, receipt: dict, new_claim: str) -> None:
     grafana = Grafana(cluster)
-    if not new_claim and (grafana.claim, cluster.get("pvc", grafana.claim)["metadata"]["uid"]) != (receipt["claim"], receipt["claim_uid"]):
-        raise Stop("this receipt belongs to another claim")
+    snapshot = ready_snapshot(cluster.get("volumesnapshot", receipt["snapshot"]))
+    found = snapshot and (snapshot["metadata"]["uid"], snapshot["status"]["boundVolumeSnapshotContentName"])
+    if found != (receipt["snapshot_uid"], receipt["snapshot_content"]):
+        raise Stop(f"snapshot {receipt['snapshot']} is not the recorded one")
     stop_grafana(cluster, grafana)
-    if new_claim:
-        snapshot = ready_snapshot(cluster.get("volumesnapshot", receipt["snapshot"]))
-        found = snapshot and (snapshot["metadata"]["uid"], snapshot["status"]["boundVolumeSnapshotContentName"])
-        if found != (receipt["snapshot_uid"], receipt["snapshot_content"]):
-            raise Stop(f"snapshot {receipt['snapshot']} is not the recorded one")
-        say(f"Making claim {new_claim} from {receipt['snapshot']} and checking it")
-        claim_from_snapshot(cluster, receipt["snapshot"], new_claim, LASTING_CLASS, receipt["size"])
-        on_volume(cluster, grafana, new_claim, "check", "grafana.db", receipt["sha256"])
-        say(f"READY. The old volume was not touched. Grafana is stopped: set claimName in templates/grafana-deployment.yaml "
-            f"to {new_claim}, sync the old version, then run start {receipt['image']}.")
-        return
-    say("Checking the backup and putting it back")
-    done = on_volume(cluster, grafana, grafana.claim, "restore", receipt["file"], receipt["sha256"], secrets.token_hex(4))
-    say(f"RESTORED. The replaced files are in {done['folder']}: {', '.join(done['kept']) or 'none'}. "
-        f"Grafana is stopped: sync the old version, then run start {receipt['image']}.")
+    say(f"Making claim {new_claim} from {receipt['snapshot']} and checking the database there")
+    claim_from_snapshot(cluster, receipt["snapshot"], new_claim, LASTING_CLASS, receipt["size"])
+    check_database(cluster, grafana, new_claim, receipt["sha256"])
+    say(f"READY. Grafana is stopped: in one change, set claimName in templates/grafana-deployment.yaml to {new_claim} "
+        f"and go back to {receipt['image']}. Sync it, then run start with that image.")
+
+
+def read_receipt(path: str) -> dict:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--context", required=True, help="kubectl context of the cluster")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("backup", help="stop Grafana, back up its database and prove the backup")
-    commands.add_parser("start", help="start a stopped Grafana on one exact image").add_argument("image")
-    back = commands.add_parser("restore", help="put a proved backup in place of the database")
-    back.add_argument("receipt", type=Path)
-    back.add_argument("--new-claim", help="leave a damaged volume alone and make this claim from the snapshot")
+    commands.add_parser("backup", help="stop Grafana, take a snapshot and prove it")
+    go = commands.add_parser("start", help="start a stopped Grafana on one exact image and database")
+    go.add_argument("receipt", type=read_receipt)
+    go.add_argument("image")
+    back = commands.add_parser("restore", help="stop Grafana and make a new claim from the snapshot")
+    back.add_argument("receipt", type=read_receipt)
+    back.add_argument("--new-claim", required=True, metavar="NAME")
     args = parser.parse_args(argv)
     cluster = Cluster(args.context)
     try:
         if args.command == "backup":
             backup(cluster, Path.cwd())
         elif args.command == "start":
-            start(cluster, args.image)
+            start(cluster, args.receipt, args.image)
         else:
             restore(cluster, args.receipt, args.new_claim)
     except Stop as reason:
-        for stop in (reason.__context__, reason):  # a failed step, and then a helper pod that would not go
+        for stop in (reason.__context__, reason):  # a failed check, and then a helper pod that would not go
             if isinstance(stop, Stop):
                 print(f"STOPPED: {stop}", file=sys.stderr)
-        print(ADVICE[args.command], file=sys.stderr)
+        print(ADVICE[args.command].format(context=args.context), file=sys.stderr)
         return 1
     return 0
 

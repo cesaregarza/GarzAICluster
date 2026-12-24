@@ -67,24 +67,24 @@ the first check that fails and says why.
    python3 scripts/grafana_volume.py --context CONTEXT backup
    ```
 
-   This stops Grafana, takes a snapshot of the volume and copies the file beside
-   itself. Then it proves both, before anything is updated: SQLite checks the
-   copy, and the snapshot is restored to a throwaway claim and compared with it.
-   Go on only when it says `BACKED UP AND PROVED`. It writes a receipt to the
-   current folder with the claim, volume, snapshot and checksum. Keep that file: a
-   rollback needs it.
+   This stops Grafana, checks its database with SQLite and takes a snapshot of the
+   volume. Then it restores the snapshot to a throwaway claim and checks that the
+   database there is the same file. Go on only when it says `BACKED UP AND PROVED`.
+   It writes a receipt to the current folder. Keep that file: every step after
+   this one needs it.
 3. Sync `garz-observability` at the merged version.
 4. Start Grafana, with the image that the sync should have brought:
 
    ```bash
-   python3 scripts/grafana_volume.py --context CONTEXT start grafana/grafana:12.4.18
+   python3 scripts/grafana_volume.py --context CONTEXT start RECEIPT grafana/grafana:12.4.18
    ```
 
-   This refuses if the Deployment has any other image or if a helper pod is still
-   on the volume.
+   This refuses if the Deployment has any other image, if a helper pod is still
+   there, or if the database is not the one in the receipt.
 5. Run the checks below.
 
-To give up before the sync, use `start` with the old image.
+To give up before the sync, use `start` with the old image. If `backup` itself
+stops, nothing has changed, and it prints the command that brings Grafana back.
 
 ### Check
 
@@ -95,21 +95,21 @@ To give up before the sync, use `start` with the old image.
 
 ### Roll back
 
-1. Revert the version change in Git and merge it, but do not sync yet.
-2. Put the backup back. Anything changed in Grafana since then is lost:
+Anything changed in Grafana since the backup is lost. The updated volume is never
+written to, so it stays as it is.
+
+1. Make a new claim from the snapshot. `NAME` is any name that is not taken:
 
    ```bash
-   python3 scripts/grafana_volume.py --context CONTEXT restore RECEIPT
+   python3 scripts/grafana_volume.py --context CONTEXT restore RECEIPT --new-claim NAME
    ```
 
-   This stops Grafana and checks the backup against the receipt before it touches
-   the database. The updated file stays on the volume, in a folder it names.
-3. Sync, then use `start` with the old image, and repeat the checks.
+   This stops Grafana, makes the claim and checks that the database there is the
+   one in the receipt. If it is cut off, run it again with another name.
+2. In one change, revert the version and set `claimName` in
+   `templates/grafana-deployment.yaml` to `NAME`. Merge it and sync.
+3. Use `start` with the receipt and the old image, and repeat the checks. It
+   refuses the old volume, because the new version has changed the database there.
 
-If the volume or the backup on it is damaged, add `--new-claim NAME` to `restore`.
-It leaves the volume alone and makes a new claim from the snapshot, checked the
-same way. Set `claimName` in `templates/grafana-deployment.yaml` to that name
-before you sync.
-
-Each backup leaves a snapshot named `grafana-backup-…` and a file named
-`grafana.db.backup-…` on the volume. Delete them once the update has settled.
+Each backup leaves a snapshot named `grafana-backup-…`. It is the only way back, so
+delete it only once the update has settled.

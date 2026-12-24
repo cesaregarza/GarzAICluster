@@ -1,16 +1,16 @@
-"""Tests for scripts/grafana_volume.py and the file steps it runs in a pod.
+"""Tests for scripts/grafana_volume.py and the check it runs in a pod.
 
-The file steps run as they do in the pod, on real SQLite files. The operator's commands run against a stand-in cluster
-whose claims are folders and whose helper pods run those same steps.
+The check runs as it does in the pod, on real SQLite files. The operator's commands run against a stand-in cluster whose
+claims are folders and whose helper pods run that same check.
 """
 
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
-import resource
 import shutil
 import sqlite3
 import subprocess
@@ -58,110 +58,67 @@ def files(folder: Path) -> dict[str, bytes]:
     return {str(path.relative_to(folder)): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
 
 
-def file_step(folder: Path, *command: str, largest: int | None = None) -> tuple[int, dict]:
-    """Run one step the way the pod does. `largest` makes writing past that size fail, as a full disk does."""
-    limit = None if largest is None else lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (largest, largest))
-    done = subprocess.run([sys.executable, "-IB", "-c", volume.POD_STEPS.read_text(encoding="utf-8"), *command],
-                          cwd=folder, capture_output=True, text=True, preexec_fn=limit)
-    return done.returncode, json.loads(done.stdout.splitlines()[-1]) if done.stdout else {"stopped": done.stderr}
+def pod_check(folder: Path, *expected: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-IB", "-c", volume.POD_CHECK.read_text(encoding="utf-8"), *expected],
+                          cwd=folder, capture_output=True, text=True)
 
 
-class FileSteps(unittest.TestCase):
+class PodCheck(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.folder = Path(temporary.name)
         self.database = self.folder / "grafana.db"
         make_database(self.database)
+        self.sha256 = hashlib.sha256(self.database.read_bytes()).hexdigest()
 
-    def refuses(self, reason: str, *command: str, **limits) -> None:
-        """The step stops with this reason and leaves every file as it was."""
+    def refuses(self, reason: str, *expected: str) -> None:
+        done = pod_check(self.folder, *expected)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(reason, json.loads(done.stdout)["stopped"])
+
+    def test_a_whole_database_is_reported_and_left_alone(self):
         before = files(self.folder)
-        code, report = file_step(self.folder, *command, **limits)
-        self.assertEqual(code, 1)
-        self.assertIn(reason, report["stopped"])
+        report = {"sha256": self.sha256, "bytes": self.database.stat().st_size}
+        for expected in ((), (self.sha256,)):
+            self.assertEqual(json.loads(pod_check(self.folder, *expected).stdout), report)
         self.assertEqual(files(self.folder), before)
 
-    def backed_up(self) -> dict:
-        code, report = file_step(self.folder, "backup", "copy")
-        self.assertEqual(code, 0, report)
-        return report
-
-    def test_a_backup_is_a_second_sound_file_with_the_same_bytes(self):
-        report = self.backed_up()
-        self.assertEqual(sorted(files(self.folder)), ["copy", "grafana.db"])
-        self.assertEqual((self.folder / "copy").read_bytes(), self.database.read_bytes())
-        self.assertEqual(report["bytes"], self.database.stat().st_size)
-
-    def test_a_backup_refuses_what_it_cannot_trust(self):
-        for name in ("grafana.db-journal", "grafana.db-wal"):
-            with self.subTest(name):
-                (self.folder / name).write_bytes(b"left open")
-                self.refuses("did not close its database cleanly", "backup", "copy")
-                (self.folder / name).rename(self.folder / ("put away " + name))
-        (self.folder / "copy").write_bytes(b"an earlier backup")
-        self.refuses("already exists", "backup", "copy")
-        self.refuses("could not copy", "backup", "another", largest=8192)
-        damage(self.database)
-        self.refuses("integrity check", "backup", "another")
-
-    def test_a_copy_needs_room_to_spare(self):
-        spec = importlib.util.spec_from_file_location("grafana_volume_pod", volume.POD_STEPS)
-        steps = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(steps)
-        size = self.database.stat().st_size
-        for free, enough in ((2 * size, True), (2 * size - 1, False)):
-            with self.subTest(free=free), contextlib.chdir(self.folder), mock.patch.object(steps.shutil, "disk_usage", lambda _: mock.Mock(free=free)):
-                if enough:
-                    steps.copy("grafana.db", "roomy")
-                else:
-                    self.assertRaisesRegex(steps.Stop, "not enough free space", steps.copy, "grafana.db", "tight")
-        self.assertEqual(sorted(files(self.folder)), ["grafana.db", "roomy"])
-
-    def test_a_check_needs_both_the_checksum_and_a_sound_file(self):
-        good = self.backed_up()["sha256"]
-        self.assertEqual(file_step(self.folder, "check", "copy", good)[0], 0)
-        self.refuses("recorded checksum", "check", "copy", "0" * 64)
-        self.refuses("not on this volume", "check", "missing", good)
-        damage(self.folder / "copy")
-        (self.folder / "twin").write_bytes((self.folder / "copy").read_bytes())
-        broken = subprocess.run(["sha256sum", "copy"], cwd=self.folder, capture_output=True, text=True, check=True).stdout.split()[0]
-        self.refuses("integrity check", "check", "twin", broken)
-
-    def test_a_restore_puts_the_backup_back_and_keeps_everything_else(self):
-        good = self.backed_up()["sha256"]
+    def test_another_or_a_missing_database_is_refused(self):
         make_database(self.database, "after")
-        updated = self.database.read_bytes()
-        (self.folder / "grafana.db-journal").write_bytes(b"left open")
-        code, report = file_step(self.folder, "restore", "copy", good, "one")
-        self.assertEqual(code, 0, report)
-        self.assertEqual(notes(self.database), ["before"])
-        self.assertEqual((self.folder / "replaced-one/grafana.db").read_bytes(), updated)
-        self.assertEqual((self.folder / "replaced-one/grafana.db-journal").read_bytes(), b"left open")
-        self.assertEqual(sorted(files(self.folder)), ["copy", "grafana.db", "replaced-one/grafana.db", "replaced-one/grafana.db-journal"])
-        # The database is a file of its own, so using it doesn't change the backup.
-        make_database(self.database, "later")
-        self.assertEqual(notes(self.folder / "copy"), ["before"])
+        self.refuses("not the file in the receipt", self.sha256)
+        self.database.rename(self.folder / "elsewhere")
+        self.refuses("there is no grafana.db", self.sha256)
 
-    def test_a_failed_restore_leaves_the_database_where_it_was(self):
-        good = self.backed_up()["sha256"]
-        make_database(self.database, "after")
-        self.refuses("not on this volume", "restore", "missing", good, "one")
-        self.refuses("recorded checksum", "restore", "copy", "0" * 64, "one")
-        self.refuses("could not copy", "restore", "copy", good, "one", largest=8192)
-        damage(self.folder / "copy")
-        self.refuses("recorded checksum", "restore", "copy", good, "one")
-        self.assertEqual(notes(self.database), ["before", "after"])
+    def test_a_damaged_database_is_refused_even_when_its_checksum_is_the_one_expected(self):
+        def refused():
+            self.refuses("integrity check")
+            self.refuses("integrity check", hashlib.sha256(self.database.read_bytes()).hexdigest())
 
-    def test_a_swap_that_fails_keeps_both_databases(self):
-        good = self.backed_up()["sha256"]
-        make_database(self.database, "after")
-        (self.folder / "replaced-one").mkdir()
-        code, report = file_step(self.folder, "restore", "copy", good, "one")
-        self.assertEqual(code, 1)
-        self.assertIn("could not swap the database", report["stopped"])
-        self.assertEqual(notes(self.database), ["before", "after"])
-        self.assertEqual(notes(self.folder / "grafana.db.restoring-one"), ["before"])
+        with contextlib.closing(sqlite3.connect(self.database)) as database:  # SQLite can read this, but the index is wrong
+            database.execute("PRAGMA writable_schema=ON")
+            database.execute("UPDATE sqlite_master SET sql = 'CREATE INDEX by_text ON filler (n, text)' WHERE name = 'by_text'")
+            database.commit()
+        refused()
+        damage(self.database)  # and this it can't read at all
+        refused()
+
+    def test_a_journal_beside_the_right_database_is_refused(self):
+        for name in ("grafana.db-journal", "grafana.db-shm"):
+            (self.folder / name).write_bytes(b"left open")
+            self.refuses("did not close its database cleanly, it left " + name, self.sha256)
+            (self.folder / name).rename(self.folder / ("put away " + name))
+
+    def test_changes_that_are_only_in_the_wal_are_refused(self):
+        with contextlib.closing(sqlite3.connect(self.database)) as database:
+            database.execute("PRAGMA journal_mode=WAL")
+        sha256 = hashlib.sha256(self.database.read_bytes()).hexdigest()
+        self.assertEqual(pod_check(self.folder, sha256).returncode, 0)
+        with contextlib.closing(sqlite3.connect(self.database)) as database:
+            database.execute("INSERT INTO note VALUES ('after')")
+            database.commit()
+            self.assertEqual(hashlib.sha256(self.database.read_bytes()).hexdigest(), sha256)  # the file itself hasn't changed
+            self.refuses("it left grafana.db-wal", sha256)
 
 
 class FakeCluster(volume.Cluster):
@@ -193,9 +150,11 @@ class FakeCluster(volume.Cluster):
     def grafana(self) -> dict:
         return self.objects["deployment", volume.DEPLOYMENT]["spec"]
 
-    def sync(self, image: str) -> None:
-        """What Argo does here: the new version arrives and the number of replicas stays."""
-        self.grafana["template"]["spec"]["containers"][0]["image"] = image
+    def sync(self, image: str, claim: str = CLAIM) -> None:
+        """What Argo does here: the new version and claim arrive, and the number of replicas stays."""
+        pod = self.grafana["template"]["spec"]
+        pod["containers"][0]["image"] = image
+        pod["volumes"] = [{"name": "tmp"}, {"persistentVolumeClaim": {"claimName": claim}}]
 
     def run(self, *args: str, stdin: str | None = None) -> str:
         verb, kind = args[0], args[1].split("/")[0]
@@ -226,6 +185,8 @@ class FakeCluster(volume.Cluster):
         kind = {"Pod": "pod", "VolumeSnapshot": "volumesnapshot", "PersistentVolumeClaim": "pvc"}[doc["kind"]]
         name = doc["metadata"]["name"]
         self.made.append((kind, name))
+        if kind == "pod" and "the operator is cut off" in self.breaks:
+            raise KeyboardInterrupt
         if f"{kind} exists" in self.breaks or (kind, name) in self.objects:
             raise volume.Stop(f'kubectl create: "{name}" already exists')
         self.count += 1
@@ -244,8 +205,7 @@ class FakeCluster(volume.Cluster):
         else:
             self.assert_like_grafana(doc["spec"])
             box = doc["spec"]["containers"][0]
-            folder = self.root / doc["spec"]["volumes"][0]["persistentVolumeClaim"]["claimName"]
-            done = subprocess.run([sys.executable, *box["command"][1:]], cwd=folder, capture_output=True, text=True)
+            done = pod_check(self.root / doc["spec"]["volumes"][0]["persistentVolumeClaim"]["claimName"], *box["command"][4:])
             doc.update(status={"phase": "Failed" if done.returncode else "Succeeded"}, logs=done.stdout + done.stderr)
             if "helper hangs" in self.breaks:
                 doc["status"]["phase"] = "Pending"
@@ -255,9 +215,10 @@ class FakeCluster(volume.Cluster):
         return doc
 
     def assert_like_grafana(self, pod: dict) -> None:
-        """A helper has Grafana's user, group and node pool, and only when Grafana is off the volume."""
+        """A helper has Grafana's user, group and node pool, can't write, and only runs while Grafana is off."""
         assert {"fsGroup": 472, "runAsNonRoot": True, "runAsUser": 472, "runAsGroup": 472}.items() <= pod["securityContext"].items()
         assert pod["nodeSelector"] == self.grafana["template"]["spec"]["nodeSelector"]
+        assert pod["containers"][0]["volumeMounts"][0]["readOnly"] is True
         assert self.grafana["replicas"] == 0
 
 
@@ -284,15 +245,37 @@ class Commands(unittest.TestCase):
             code = volume.main(["--context", "made-up", *args])
         return code, said.getvalue()
 
-    def receipt(self, cluster: FakeCluster) -> Path:
+    def works(self, cluster: FakeCluster, *args: str) -> str:
+        code, said = self.call(cluster, *args)
+        self.assertEqual(code, 0, said)
+        return said
+
+    def stays_stopped(self, cluster: FakeCluster, reason: str, *args: str) -> None:
+        """The command stops for this reason and Grafana is not running afterwards."""
+        code, said = self.call(cluster, *args)
+        self.assertEqual((code, cluster.grafana["replicas"]), (1, 0), said)
+        self.assertIn("STOPPED: ", said)
+        self.assertIn(reason, said)
+
+    def backed_up(self, cluster: FakeCluster) -> str:
+        """Back up, and return the receipt's path."""
+        self.works(cluster, "backup")
         [path] = cluster.root.glob("grafana-backup-*.json")
-        return path
+        return str(path)
+
+    def updated(self, cluster: FakeCluster) -> str:
+        """Back up, update, and let the new version change the database. Returns the receipt's path."""
+        receipt = self.backed_up(cluster)
+        cluster.sync(NEW)
+        self.works(cluster, "start", receipt, NEW)
+        make_database(cluster.root / CLAIM / "grafana.db", "after")
+        return receipt
 
     def test_an_update_and_a_rollback(self):
         cluster = self.cluster()
-        code, said = self.call(cluster, "backup")
-        self.assertEqual(code, 0, said)
-        receipt = json.loads(self.receipt(cluster).read_text())
+        said = self.works(cluster, "backup")
+        [path] = cluster.root.glob("grafana-backup-*.json")
+        receipt = json.loads(path.read_text())
         for fact in (CLAIM, "volume-of-" + CLAIM, "Retain", receipt["snapshot"], "content-of-" + receipt["snapshot"], receipt["sha256"]):
             self.assertIn(fact, said)
         # Proved before anything is updated: Grafana is stopped, and only the snapshot is left of what it made.
@@ -300,18 +283,115 @@ class Commands(unittest.TestCase):
         self.assertEqual([kind for kind, _ in cluster.objects if kind in ("pod", "volumesnapshot")], ["volumesnapshot"])
         self.assertEqual([name for kind, name in cluster.objects if kind == "pvc"], [CLAIM])
 
+        self.stays_stopped(cluster, "Sync the right version first", "start", str(path), NEW)
         cluster.sync(NEW)
-        self.assertEqual(self.call(cluster, "start", OLD)[0], 1)
-        self.assertEqual(self.call(cluster, "start", NEW)[0], 0)
+        self.works(cluster, "start", str(path), NEW)
         self.assertEqual(cluster.grafana["replicas"], 1)
         make_database(cluster.root / CLAIM / "grafana.db", "after")
+        updated = files(cluster.root / CLAIM)
 
-        code, said = self.call(cluster, "restore", str(self.receipt(cluster)))
-        self.assertEqual(code, 0, said)
-        self.assertEqual((notes(cluster.root / CLAIM / "grafana.db"), cluster.grafana["replicas"]), (["before"], 0))
-        self.assertEqual(self.call(cluster, "start", OLD)[0], 1)  # the old version isn't synced yet
+        self.works(cluster, "restore", str(path), "--new-claim", "restored")
+        self.assertEqual(cluster.grafana["replicas"], 0)
+        self.assertEqual(cluster.objects["pvc", "restored"]["asked"]["storageClassName"], "do-block-storage-retain")
+        cluster.sync(OLD, "restored")
+        self.works(cluster, "start", str(path), OLD)
+        self.assertEqual(cluster.grafana["replicas"], 1)
+        self.assertEqual(notes(cluster.root / "restored" / "grafana.db"), ["before"])
+        self.assertEqual(files(cluster.root / CLAIM), updated)
+
+    def test_giving_up_before_the_sync(self):
+        cluster = self.cluster()
+        self.works(cluster, "start", self.backed_up(cluster), OLD)
+        self.assertEqual(cluster.grafana["replicas"], 1)
+
+    def test_the_old_version_never_starts_on_a_database_the_new_one_changed(self):
+        cluster = self.cluster()
+        receipt = self.updated(cluster)
+        cluster.grafana["replicas"] = 0
         cluster.sync(OLD)
-        self.assertEqual(self.call(cluster, "start", OLD)[0], 0)
+        self.stays_stopped(cluster, "not the file in the receipt", "start", receipt, OLD)
+
+    def test_a_restore_that_was_cut_off_starts_nothing_and_can_be_done_again(self):
+        cluster = self.cluster()
+        receipt = self.updated(cluster)
+        cluster.breaks = {"the operator is cut off"}
+        with self.assertRaises(KeyboardInterrupt):
+            self.call(cluster, "restore", receipt, "--new-claim", "unproved")
+        cluster.breaks = set()
+        self.assertIn(("pvc", "unproved"), cluster.objects)
+        cluster.sync(OLD)
+        self.stays_stopped(cluster, "not the file in the receipt", "start", receipt, OLD)
+
+        self.stays_stopped(cluster, "already exists", "restore", receipt, "--new-claim", "unproved")
+        self.works(cluster, "restore", receipt, "--new-claim", "second")
+        cluster.sync(OLD, "second")
+        self.works(cluster, "start", receipt, OLD)
+
+    def test_a_new_claim_with_another_database_is_never_started(self):
+        cluster = self.cluster()
+        receipt = self.updated(cluster)
+        damage(cluster.root / json.loads(Path(receipt).read_text())["snapshot"] / "grafana.db")
+        self.stays_stopped(cluster, "not the file in the receipt", "restore", receipt, "--new-claim", "wrong")
+        cluster.sync(OLD, "wrong")
+        self.stays_stopped(cluster, "not the file in the receipt", "start", receipt, OLD)
+
+    def test_only_the_recorded_snapshot_is_restored(self):
+        cluster = self.cluster()
+        receipt = self.updated(cluster)
+        cluster.objects["volumesnapshot", json.loads(Path(receipt).read_text())["snapshot"]]["metadata"]["uid"] = "someone-else"
+        code, said = self.call(cluster, "restore", receipt, "--new-claim", "restored")
+        self.assertEqual(code, 1)
+        self.assertIn("not the recorded one", said)
+        self.assertNotIn(("pvc", "restored"), cluster.objects)
+
+    def test_every_attempt_has_names_of_its_own(self):
+        cluster = self.cluster()
+        for _ in range(2):
+            self.works(cluster, "backup")
+        self.assertEqual(len(cluster.made), len(set(cluster.made)))
+        self.assertEqual(len(list(cluster.root.glob("grafana-backup-*.json"))), 2)
+
+    def test_a_backup_that_is_not_proved_leaves_no_receipt(self):
+        for broken, reason, last in (
+                ("bad snapshot", "not the file in the receipt", "pod"), ("snapshot never ready", "gave up waiting for snapshot", "volumesnapshot"),
+                ("snapshot fails", "out of snapshots", "volumesnapshot"), ("volumesnapshot exists", "already exists", "volumesnapshot"),
+                ("volumesnapshot replaced", "replaced by another object", "volumesnapshot"), ("pod exists", "already exists", "pod"),
+                ("pvc exists", "already exists", "pvc"), ("pvc replaced", "replaced by another object", "pod"),
+                ("helper hangs", "gave up waiting for pod", "pod"), ("pod stays", "timed out", "pod")):
+            with self.subTest(broken):
+                cluster = self.cluster(broken)
+                before = files(cluster.root / CLAIM)
+                self.stays_stopped(cluster, reason, "backup")
+                self.assertEqual(cluster.made[-1][0], last)
+                self.assertEqual(list(cluster.root.glob("grafana-backup-*.json")), [])
+                self.assertEqual(files(cluster.root / CLAIM), before)
+
+    def test_a_backup_that_stops_says_how_to_bring_grafana_back(self):
+        self.stays_stopped(self.cluster("bad snapshot"), "kubectl --context made-up -n monitoring scale deployment/splattop-prod-grafana --replicas=1", "backup")
+
+    def test_a_failed_proof_keeps_its_claim_to_look_at(self):
+        cluster = self.cluster("bad snapshot")
+        self.call(cluster, "backup")
+        self.assertEqual(len([name for kind, name in cluster.objects if kind == "pvc"]), 2)
+
+    def test_grafana_never_starts_beside_a_helper(self):
+        cluster = self.cluster()
+        receipt = self.backed_up(cluster)
+        cluster.breaks = {"helper hangs", "pod stays"}
+        code, said = self.call(cluster, "start", receipt, OLD)
+        self.assertEqual((code, cluster.grafana["replicas"]), (1, 0))
+        self.assertIn("gave up waiting for pod", said)  # both reasons: the check, and then the pod that stays
+        self.assertIn("kubectl delete pod", said)
+        cluster.breaks = set()
+        self.stays_stopped(cluster, "must be gone first: grafana-volume-", "start", receipt, OLD)
+
+    def test_start_needs_a_stopped_grafana_and_waits_until_it_is_ready(self):
+        cluster = self.cluster("grafana not ready")
+        receipt = self.backed_up(cluster)
+        code, said = self.call(cluster, "start", receipt, OLD)
+        self.assertEqual(code, 1)
+        self.assertIn("gave up waiting for Grafana to be ready", said)
+        self.assertIn("not stopped", self.call(cluster, "start", receipt, OLD)[1])
 
     @unittest.skipUnless(shutil.which("helm"), "helm is required")
     def test_it_reads_the_deployment_the_chart_renders(self):
@@ -323,100 +403,8 @@ class Commands(unittest.TestCase):
         self.assertEqual(deployment["metadata"]["name"], volume.DEPLOYMENT)
         cluster = self.cluster()
         cluster.objects["deployment", volume.DEPLOYMENT] = deployment
-        code, said = self.call(cluster, "backup")
-        self.assertEqual(code, 0, said)
         image = deployment["spec"]["template"]["spec"]["containers"][0]["image"]
-        self.assertEqual(self.call(cluster, "start", image)[0], 0)
-
-    def test_every_attempt_has_names_of_its_own(self):
-        cluster = self.cluster()
-        for _ in range(2):
-            self.assertEqual(self.call(cluster, "backup")[0], 0)
-        self.assertEqual(len(cluster.made), len(set(cluster.made)))
-        self.assertEqual(len(list((cluster.root / CLAIM).glob("grafana.db.backup-*"))), 2)
-
-    def test_a_backup_that_is_not_proved_stops_before_the_update(self):
-        for broken, reason, last in (
-                ("bad snapshot", "recorded checksum", "pod"), ("snapshot never ready", "gave up waiting for snapshot", "volumesnapshot"),
-                ("snapshot fails", "out of snapshots", "volumesnapshot"), ("volumesnapshot exists", "already exists", "volumesnapshot"),
-                ("volumesnapshot replaced", "replaced by another object", "volumesnapshot"), ("pod exists", "already exists", "pod"),
-                ("pvc exists", "already exists", "pvc"), ("pvc replaced", "replaced by another object", "pod"),
-                ("helper hangs", "gave up waiting for pod", "pod"), ("pod stays", "timed out", "pod")):
-            with self.subTest(broken):
-                cluster = self.cluster(broken)
-                before = (cluster.root / CLAIM / "grafana.db").read_bytes()
-                code, said = self.call(cluster, "backup")
-                self.assertEqual((code, cluster.made[-1][0]), (1, last), said)
-                self.assertIn(reason, said)
-                self.assertNotIn("PROVED", said)
-                self.assertEqual(list(cluster.root.glob("grafana-backup-*.json")), [])
-                self.assertEqual((cluster.root / CLAIM / "grafana.db").read_bytes(), before)
-
-    def test_a_failed_proof_keeps_its_claim_to_look_at(self):
-        cluster = self.cluster("bad snapshot")
-        self.call(cluster, "backup")
-        self.assertEqual(len([name for kind, name in cluster.objects if kind == "pvc"]), 2)
-
-    def test_grafana_never_starts_beside_a_helper(self):
-        cluster = self.cluster("helper hangs", "pod stays")
-        code, said = self.call(cluster, "backup")
-        self.assertEqual(code, 1)
-        self.assertIn("gave up waiting for pod", said)  # both reasons: the step, and then the pod that stays
-        self.assertIn("kubectl delete pod", said)
-        code, said = self.call(cluster, "start", OLD)
-        self.assertEqual((code, cluster.grafana["replicas"]), (1, 0))
-        self.assertIn("must be gone first: grafana-volume-", said)
-
-    def test_start_needs_a_stopped_grafana_and_waits_until_it_is_ready(self):
-        cluster = self.cluster("grafana not ready")
-        self.assertIn("not stopped", self.call(cluster, "start", OLD)[1])
-        cluster.grafana["replicas"] = 0
-        code, said = self.call(cluster, "start", OLD)
-        self.assertEqual(code, 1)
-        self.assertIn("gave up waiting for Grafana to be ready", said)
-        # It may have changed the database by now, so the advice is not the one for a backup that failed.
-        self.assertIn("roll back", said)
-        self.assertNotIn("Nothing was updated", said)
-
-    def test_a_rollback_refuses_a_backup_that_is_missing_changed_or_from_another_claim(self):
-        for name in ("missing", "changed", "another claim"):
-            with self.subTest(name):
-                cluster = self.cluster()
-                self.call(cluster, "backup")
-                receipt = json.loads(self.receipt(cluster).read_text())
-                copy = cluster.root / CLAIM / receipt["file"]
-                if name == "missing":
-                    copy.rename(copy.with_name("elsewhere"))
-                elif name == "changed":
-                    make_database(copy, "not what was backed up")
-                else:
-                    cluster.objects["pvc", CLAIM]["metadata"]["uid"] = "claim-2"
-                make_database(cluster.root / CLAIM / "grafana.db", "after")
-                before = files(cluster.root / CLAIM)
-                code, said = self.call(cluster, "restore", str(self.receipt(cluster)))
-                self.assertEqual(code, 1, said)
-                self.assertNotIn("RESTORED", said)
-                self.assertIn("Do not start Grafana until a restore has succeeded", said)
-                self.assertEqual(files(cluster.root / CLAIM), before)
-
-    def test_a_damaged_volume_is_left_alone_and_a_new_claim_is_made(self):
-        cluster = self.cluster()
-        self.call(cluster, "backup")
-        damage(cluster.root / CLAIM / "grafana.db")
-        before = files(cluster.root / CLAIM)
-        code, said = self.call(cluster, "restore", str(self.receipt(cluster)), "--new-claim", "restored")
-        self.assertEqual(code, 0, said)
-        self.assertEqual(files(cluster.root / CLAIM), before)
-        self.assertEqual(notes(cluster.root / "restored" / "grafana.db"), ["before"])
-        self.assertEqual(cluster.objects["pvc", "restored"]["asked"]["storageClassName"], "do-block-storage-retain")
-
-        snapshot = json.loads(self.receipt(cluster).read_text())["snapshot"]
-        damage(cluster.root / snapshot / "grafana.db")
-        code, said = self.call(cluster, "restore", str(self.receipt(cluster)), "--new-claim", "from a bad snapshot")
-        self.assertEqual(code, 1)
-        self.assertNotIn("READY", said)
-        cluster.objects["volumesnapshot", snapshot]["metadata"]["uid"] = "someone-else"
-        self.assertIn("not the recorded one", self.call(cluster, "restore", str(self.receipt(cluster)), "--new-claim", "again")[1])
+        self.works(cluster, "start", self.backed_up(cluster), image)
 
     def test_the_helper_runs_the_image_the_chart_already_pins(self):
         image = YAML(typ="safe").load(ROOT / "helm/garz-observability/values.yaml")["sentryDiscord"]["image"]
