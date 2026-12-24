@@ -51,3 +51,79 @@ tests:
         eval_time: 2h
         exp_samples:
           - {labels: '{route="search"}', value: 0.075}
+
+  # Copy A is healthy all the time. Every ten minutes something else is wrong with copy B or with the cluster's report:
+  #    0  nothing is wrong
+  #   10  B serves the old edition
+  #   20  B is ready, but its page is gone
+  #   30  B serves the old edition, but isn't ready for visitors
+  #   40  the report lacks the pods, so nobody knows which copies are ready
+  #   50  the same, and B serves the old edition
+  #   60  the report is empty
+  #   70  no copy is ready
+  #   80  both are ready, but the deployment counts only one so far
+  - name: the copies that were not read and the copies behind
+    interval: 1m
+    input_series:
+      - series: 'up{job="kube-state-metrics",instance="made-up"}'
+        values: '1x90'
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
+        values: '2x29 1x9 2x19 stale _x9 0x9 1x10'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
+        values: '1x39 stale _x29 0x9 1x10'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-b-1"}'
+        values: '1x29 0x9 stale _x29 0x9 1x10'
+      - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+        values: '8x90'
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+        values: '8x90'
+      - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",kind="metrics"}'
+        values: '0x90'
+      - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '8x19 stale _x9 8x60'
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '8x9 7x9 stale _x9 7x9 8x9 7x9 8x30'
+      - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",kind="metrics"}'
+        values: '0x19 stale _x9 0x60'
+    promql_expr_test:
+      - expr: &copies '{__name__=~"site:valley_table_copies_.+"}'
+        eval_time: 5m
+        exp_samples:
+          - {labels: 'site:valley_table_copies_unread:count', value: 0}
+          - {labels: 'site:valley_table_copies_behind:count', value: 0}
+      - expr: *copies
+        eval_time: 15m
+        exp_samples:
+          - {labels: 'site:valley_table_copies_unread:count', value: 0}
+          - {labels: 'site:valley_table_copies_behind:count', value: 1}
+      - expr: *copies
+        eval_time: 25m
+        exp_samples:
+          - {labels: 'site:valley_table_copies_unread:count', value: 1}
+          - {labels: 'site:valley_table_copies_behind:count', value: 0}
+      - expr: *copies
+        eval_time: 35m
+        exp_samples:
+          - {labels: 'site:valley_table_copies_unread:count', value: 0}
+          - {labels: 'site:valley_table_copies_behind:count', value: 0}
+      - expr: *copies
+        eval_time: 45m
+        exp_samples:
+          - {labels: 'site:valley_table_copies_unread:count', value: 2}
+      - expr: *copies
+        eval_time: 55m
+        exp_samples:
+          - {labels: 'site:valley_table_copies_unread:count', value: 2}
+          - {labels: 'site:valley_table_copies_behind:count', value: 1}
+      - expr: *copies
+        eval_time: 65m
+        exp_samples: []
+      - expr: *copies
+        eval_time: 75m
+        exp_samples:
+          - {labels: 'site:valley_table_copies_unread:count', value: 0}
+      - expr: *copies
+        eval_time: 85m
+        exp_samples:
+          - {labels: 'site:valley_table_copies_unread:count', value: 0}
+          - {labels: 'site:valley_table_copies_behind:count', value: 0}

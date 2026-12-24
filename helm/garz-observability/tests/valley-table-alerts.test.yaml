@@ -3,6 +3,12 @@ rule_files:
 
 evaluation_interval: 1m
 
+# Two alerts read a record, so at each step the records come first. Without this line the order is left to chance.
+group_eval_order: [valley-table-recording, valley-table-alerts]
+
+# '7x9 8x110' is 7 from minute 0 to 9 and 8 from minute 10 to 120. '_x28' is 28 minutes without a number, and 'stale' is
+# the minute in which a series ends.
+
 tests:
   - name: a quiet day with a very old guide and nothing new to publish is silent
     interval: 1m
@@ -10,9 +16,13 @@ tests:
       - &ready
         series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
         values: '1x120'
-      - &read
-        series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+      - &podready
+        series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
         values: '1x120'
+      # The site counts every number here that it can't give.
+      - &whole
+        series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",kind="metrics"}'
+        values: '0x120'
       - &report
         series: 'up{job="kube-state-metrics",instance="made-up"}'
         values: '1x120'
@@ -47,7 +57,7 @@ tests:
     interval: 1m
     input_series:
       - *ready
-      - *read
+      - *podready
       - *report
       - *fine
       - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
@@ -63,7 +73,7 @@ tests:
     interval: 1m
     input_series:
       - *ready
-      - *read
+      - *podready
       - *report
       - *served
       - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
@@ -78,8 +88,8 @@ tests:
         exp_alerts: &notserved
           - exp_labels: {severity: warning, service: valley-table}
             exp_annotations:
-              summary: Valley Table can't serve its newest edition
-              description: For 5 minutes a copy of the site has not loaded the newest edition it was given, or has only the guide built into it. Visitors may see older facts.
+              summary: A copy of Valley Table doesn't serve the newest edition
+              description: For 5 minutes at least one copy of the site has served an older edition than the newest one, or only the guide built into it. Some visitors may see older facts.
               dashboard: https://grafana.garz.ai/d/valley-table-guide
       - {eval_time: 16m, alertname: ValleyTableErrors, exp_alerts: []}
 
@@ -87,7 +97,7 @@ tests:
     interval: 1m
     input_series:
       - *ready
-      - *read
+      - *podready
       - *report
       - *served
       - *fine
@@ -100,7 +110,7 @@ tests:
     interval: 1m
     input_series:
       - *ready
-      - *read
+      - *podready
       - *report
       - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
         values: '0x120'
@@ -116,17 +126,21 @@ tests:
       - *report
       - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
         values: '1x10 2x10 1x100'
-      - series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
         values: '1x20 stale'
-      - series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
-        values: '_x10 1x110'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-b-1"}'
+        values: '_x10 0 1x109'
+      - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",kind="metrics"}'
+        values: '0x20 stale'
+      - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",kind="metrics"}'
+        values: '_x10 0x110'
       - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
         values: '7x20 stale'
       - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
         values: '7x20 stale'
       - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
         values: '_x10 7x110'
-      # The new copy serves the built-in guide until its first check.
+      # The new copy has only the guide built into it until its first edition arrives. It isn't ready before that.
       - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
         values: '_x10 0 7x109'
       - series: 'valley_table_edition_problem{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",reason="bundled-guide"}'
@@ -143,6 +157,8 @@ tests:
       - {eval_time: 15m, alertname: ValleyTableDown, exp_alerts: []}
       - {eval_time: 18m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
       - {eval_time: 26m, alertname: ValleyTableErrors, exp_alerts: []}
+      - {eval_time: 12m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+      - {eval_time: 22m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
       - {eval_time: 32m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
 
   - name: the metrics page disappears and comes back, with its counts started again
@@ -150,8 +166,11 @@ tests:
     input_series:
       - *ready
       - *report
+      - *podready
       - series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
-        values: '1x10 0x29 1x80'
+        values: '1x10 0x28 1x80'
+      - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",kind="metrics"}'
+        values: '0x10 stale _x28 0x80'
       - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
         values: '7x10 stale _x28 7x80'
       - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
@@ -164,11 +183,11 @@ tests:
       - {eval_time: 20m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
       - eval_time: 22m
         alertname: ValleyTableNumbersMissing
-        exp_alerts:
+        exp_alerts: &unread
           - exp_labels: {severity: warning, service: valley-table}
-            exp_annotations: &unread
-              summary: Prometheus can't read Valley Table's numbers
-              description: The site itself may be fine, but for 10 minutes Prometheus has not read its numbers. While this lasts, the other Valley Table alerts can't be trusted, even when they are silent.
+            exp_annotations:
+              summary: Prometheus can't read all of Valley Table's numbers
+              description: The site itself may be fine, but for 10 minutes Prometheus has not read every number of every ready copy, or not the cluster's report. While this lasts, the other Valley Table alerts can't be trusted, even when they are silent.
               dashboard: https://grafana.garz.ai/d/valley-table-alerts
       - {eval_time: 30m, alertname: ValleyTableDown, exp_alerts: []}
       - {eval_time: 30m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
@@ -184,7 +203,10 @@ tests:
       # The older copy beside it doesn't count.
       - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen"}'
         values: '1x120'
-      - *read
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
+        values: '1x10 0x30 1x80'
+      - *served
+      - *whole
     alert_rule_test:
       - {eval_time: 13m, alertname: ValleyTableDown, exp_alerts: []}
       - eval_time: 15m
@@ -204,8 +226,14 @@ tests:
       - *report
       - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
         values: '1x10 0x100'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
+        values: '1x10 0x100'
       - series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
         values: '1x10 0x100'
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+        values: '7x10 stale'
+      - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",kind="metrics"}'
+        values: '0x10 stale'
     alert_rule_test:
       - eval_time: 40m
         alertname: ValleyTableDown
@@ -233,19 +261,309 @@ tests:
   - name: a cluster that stops reporting is a broken connection and not a site that is down
     interval: 1m
     input_series:
-      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
-        values: '1x10 stale'
       - series: 'up{job="kube-state-metrics",instance="made-up"}'
-        values: '1x10 0x30 1x80'
-      - *read
+        values: '1x10 0x28 1x80'
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
+        values: '1x10 stale _x28 1x80'
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen"}'
+        values: '1x10 stale _x28 1x80'
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
+        values: '1x10 stale _x28 1x80'
+      - *served
+      - *whole
     alert_rule_test:
       - {eval_time: 20m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
-      - eval_time: 22m
-        alertname: ValleyTableNumbersMissing
-        exp_alerts:
-          - exp_labels: {severity: warning, service: valley-table}
-            exp_annotations: *unread
+      - {eval_time: 22m, alertname: ValleyTableNumbersMissing, exp_alerts: *unread}
       - {eval_time: 30m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 42m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+
+  - name: an exporter that answers without its numbers on deployments is no proof that the site is gone
+    interval: 1m
+    input_series:
+      - *report
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
+        values: '1x10 stale _x28 1x80'
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen"}'
+        values: '1x10 stale _x28 1x80'
+      - *podready
+      - *served
+      - *whole
+    alert_rule_test:
+      - {eval_time: 20m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+      - {eval_time: 22m, alertname: ValleyTableNumbersMissing, exp_alerts: *unread}
+      - {eval_time: 30m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 42m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+
+  - name: an exporter that answers without its numbers on pods can't say that any copy was read
+    interval: 1m
+    input_series:
+      - *report
+      - *ready
+      - *served
+      - *whole
+    alert_rule_test:
+      - {eval_time: 9m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+      - {eval_time: 12m, alertname: ValleyTableNumbersMissing, exp_alerts: *unread}
+      - {eval_time: 30m, alertname: ValleyTableDown, exp_alerts: []}
+
+  # From here on two copies are ready, as in every release. A new edition reaches copy A at minute 10, and A serves it.
+
+  - name: a new edition that the second copy serves two minutes later is silent
+    interval: 1m
+    input_series:
+      - &two
+        series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
+        values: '2x120'
+      - *podready
+      - &bready
+        series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-b-1"}'
+        values: '1x120'
+      - *whole
+      - &bwhole
+        series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",kind="metrics"}'
+        values: '0x120'
+      - &asaved
+        series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+        values: '7x9 8x110'
+      - &aserved
+        series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+        values: '7x9 8x110'
+      - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x9 8x110'
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x11 8x108'
+      - series: 'valley_table_edition_problem{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",reason="hash-mismatch"}'
+        values: '0x120'
+    alert_rule_test:
+      - {eval_time: 11m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+      - {eval_time: 17m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+      - {eval_time: 30m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+
+  - name: a copy that got the new edition but serves the old one alerts, until it catches up
+    interval: 1m
+    input_series:
+      - *two
+      - *podready
+      - *bready
+      - *whole
+      - *bwhole
+      - *asaved
+      - *aserved
+      - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x9 8x110'
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x30 8x89'
+      - series: 'valley_table_edition_problem{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",reason="hash-mismatch"}'
+        values: '0x120'
+    alert_rule_test:
+      - {eval_time: 14m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *notserved}
+      - {eval_time: 30m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+      - {eval_time: 32m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+
+  - name: the same with a reason is still one alert
+    interval: 1m
+    input_series:
+      - *two
+      - *podready
+      - *bready
+      - *whole
+      - *bwhole
+      - *asaved
+      - *aserved
+      - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x9 8x110'
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x30 8x89'
+      - series: 'valley_table_edition_problem{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",reason="hash-mismatch"}'
+        values: '0x9 1x20 0x89'
+    alert_rule_test:
+      - {eval_time: 14m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *notserved}
+      - {eval_time: 32m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+
+  - name: a copy that the new edition never reached alerts too
+    interval: 1m
+    input_series:
+      - *two
+      - *podready
+      - *bready
+      - *whole
+      - *bwhole
+      - *asaved
+      - *aserved
+      - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x120'
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x120'
+      - series: 'valley_table_edition_problem{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",reason="hash-mismatch"}'
+        values: '0x120'
+    alert_rule_test:
+      - {eval_time: 14m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *notserved}
+
+  - name: a copy that serves the old edition alerts only while it is ready for visitors
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
+        values: '2x20 1x99'
+      - *podready
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-b-1"}'
+        values: '1x20 0x99'
+      - *whole
+      - *bwhole
+      - *asaved
+      - *aserved
+      - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x9 8x110'
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x120'
+    alert_rule_test:
+      - {eval_time: 16m, alertname: ValleyTableEditionNotServed, exp_alerts: *notserved}
+      - {eval_time: 22m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+      - {eval_time: 40m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+
+  - name: a new copy that waits for its first edition isn't ready, so its built-in guide is silent
+    interval: 1m
+    input_series:
+      - *ready
+      - *podready
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-b-1"}'
+        values: '0x120'
+      - *whole
+      - *bwhole
+      - *asaved
+      - *aserved
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '0x120'
+      - series: 'valley_table_edition_problem{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",reason="bundled-guide"}'
+        values: '1x120'
+    alert_rule_test:
+      - {eval_time: 30m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+      - {eval_time: 30m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+
+  # In the next three, copy B stays ready but gives no numbers from minute 11 to 39. Prometheus's own "up" is 0, missing or
+  # 1 meanwhile. Only the numbers themselves count, so all three alert.
+
+  - name: a ready copy whose metrics page fails alerts, until the page is back
+    interval: 1m
+    input_series:
+      - *two
+      - *podready
+      - *bready
+      - *whole
+      - *asaved
+      - *aserved
+      - series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+        values: '1x120'
+      - series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '1x10 0x28 1x80'
+      - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x9 8 stale _x28 8x80'
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x9 8 stale _x28 8x80'
+      - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",kind="metrics"}'
+        values: '0x10 stale _x28 0x80'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+      - {eval_time: 22m, alertname: ValleyTableNumbersMissing, exp_alerts: *unread}
+      # Nobody knows which edition that copy serves, so the other alerts say nothing about it.
+      - {eval_time: 30m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+      - {eval_time: 30m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 42m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+
+  - name: a ready copy that Prometheus doesn't find alerts, until it is found
+    interval: 1m
+    input_series:
+      - *two
+      - *podready
+      - *bready
+      - *whole
+      - *asaved
+      - *aserved
+      - series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+        values: '1x120'
+      - series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '1x10 stale _x28 1x80'
+      - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x9 8 stale _x28 8x80'
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x9 8 stale _x28 8x80'
+      - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",kind="metrics"}'
+        values: '0x10 stale _x28 0x80'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+      - {eval_time: 22m, alertname: ValleyTableNumbersMissing, exp_alerts: *unread}
+      - {eval_time: 30m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+      - {eval_time: 30m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 42m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+
+  - name: a ready copy whose metrics page answers without the site's numbers alerts, until they are back
+    interval: 1m
+    input_series:
+      - *two
+      - *podready
+      - *bready
+      - *whole
+      - *asaved
+      - *aserved
+      - series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1"}'
+        values: '1x120'
+      - series: 'up{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '1x120'
+      - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x9 8 stale _x28 8x80'
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x9 8 stale _x28 8x80'
+      - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",kind="metrics"}'
+        values: '0x10 stale _x28 0x80'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+      - {eval_time: 22m, alertname: ValleyTableNumbersMissing, exp_alerts: *unread}
+      - {eval_time: 30m, alertname: ValleyTableEditionNotServed, exp_alerts: []}
+      - {eval_time: 30m, alertname: ValleyTableDown, exp_alerts: []}
+      - {eval_time: 42m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+
+  - name: a ready copy whose metrics page lacks some numbers alerts, until they are back
+    interval: 1m
+    input_series:
+      - *two
+      - *podready
+      - *bready
+      - *whole
+      - *asaved
+      - *aserved
+      - series: 'valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x9 8x110'
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1"}'
+        values: '7x9 8x110'
+      # Its numbers on paid calls are missing, which the site counts at every reading.
+      - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",kind="metrics"}'
+        values: '0x10 1+1x28 29x80'
+    alert_rule_test:
+      - {eval_time: 20m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+      - {eval_time: 22m, alertname: ValleyTableNumbersMissing, exp_alerts: *unread}
+      - {eval_time: 50m, alertname: ValleyTableNumbersMissing, exp_alerts: []}
+
+  - name: a copy that isn't ready doesn't stand in for a ready one that was not read
+    interval: 1m
+    input_series:
+      - *two
+      - *podready
+      - *bready
+      - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-c-1"}'
+        values: '0x120'
+      - *whole
+      - series: 'valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-c-1",kind="metrics"}'
+        values: '0x120'
+      - *asaved
+      - *aserved
+      - series: 'valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-c-1"}'
+        values: '7x9 8x110'
+    alert_rule_test:
+      - {eval_time: 12m, alertname: ValleyTableNumbersMissing, exp_alerts: *unread}
+
+  # Errors and paid calls.
 
   - name: a fault in every tenth request alerts, and stops when the faults stop
     interval: 1m

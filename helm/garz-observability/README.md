@@ -67,7 +67,7 @@ in the dashboard's version history. Dashboards made by hand are never touched.
 - The guide's own numbers, named `valley_table_…`, come from port 9109 of its live
   web pods. `metricsEgress` in `values-prod.yaml` lets Prometheus reach that port.
 - Memory, CPU, restarts and readiness come from the cluster.
-- `files/prometheus/valley-table.yaml` holds the alerts and two records.
+- `files/prometheus/valley-table.yaml` holds the alerts and four records.
   `tests/valley-table-*.test.yaml` try them out.
 
 To add a page, put a file with the tag `valley-table` in the folder. A sync shows it
