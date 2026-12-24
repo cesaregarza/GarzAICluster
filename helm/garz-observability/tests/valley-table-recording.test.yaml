@@ -1,0 +1,53 @@
+rule_files:
+  - valley-table.yaml
+
+evaluation_interval: 15s
+
+tests:
+  - name: the records count every visitor request once, over a release and without the health checks
+    interval: 15s
+    input_series:
+      # One request every 15 seconds for an hour, and then the same from the next copy.
+      - series: 'valley_table_requests_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",route="search",status="200"}'
+        values: '0+1x240 stale'
+      - series: 'valley_table_requests_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-b-1",route="search",status="200"}'
+        values: '_x240 0+1x240'
+      # Three requests on their own, one of them a 404.
+      - series: 'valley_table_requests_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",route="place",status="200"}'
+        values: '0x100 2x140 stale'
+      - series: 'valley_table_requests_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",route="place",status="404"}'
+        values: '0x120 1x120 stale'
+      - series: 'valley_table_requests_total{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",route="health",status="200"}'
+        values: '0+2x480'
+      # Another app that uses the same name.
+      - series: 'valley_table_requests_total{job="kubernetes-pods",namespace="default",pod="other-1",route="search",status="200"}'
+        values: '0+50x480'
+    promql_expr_test:
+      # Each request is spread over the five minutes after it, so the count is complete five minutes after the last one.
+      # The change of copies can add one or two.
+      - expr: abs(sum_over_time(route:valley_table_requests:increase15s{route="search"}[3h]) - 480) < bool 3
+        eval_time: 2h6m
+        exp_samples:
+          - {labels: '{route="search"}', value: 1}
+      - expr: round(sum_over_time(route:valley_table_requests:increase15s{route!="search"}[3h]))
+        eval_time: 2h6m
+        exp_samples:
+          - {labels: '{route="place"}', value: 3}
+
+  - name: the slowest answers of the past hour, for each kind of page
+    interval: 1m
+    input_series:
+      # Nine of ten answers within 50 ms and the rest within 100 ms, so one in twenty takes 75 ms or more.
+      - series: 'valley_table_request_seconds_bucket{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",route="search",le="0.05"}'
+        values: '0+9x120'
+      - series: 'valley_table_request_seconds_bucket{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",route="search",le="0.1"}'
+        values: '0+10x120'
+      - series: 'valley_table_request_seconds_bucket{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",route="search",le="+Inf"}'
+        values: '0+10x120'
+      - series: 'valley_table_request_seconds_bucket{job="kubernetes-pods",namespace="garz-ai",pod="mcallen-editions-a-1",route="health",le="+Inf"}'
+        values: '0+10x120'
+    promql_expr_test:
+      - expr: round(route:valley_table_request_seconds:p95_1h, 0.001)
+        eval_time: 2h
+        exp_samples:
+          - {labels: '{route="search"}', value: 0.075}

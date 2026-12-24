@@ -1,0 +1,18 @@
+# Two records for the Valley Table dashboards.
+groups:
+  # Every release starts about 460 new series, so adding up two weeks of them takes too long while a dashboard opens.
+  # These keep one line for each kind of page. The cluster's own health checks are not visitors and are left out.
+  - name: valley-table-recording
+    interval: 15s
+    limit: 20
+    rules:
+      # The requests in one interval. Added up over any stretch of time, they are the requests in it.
+      - record: route:valley_table_requests:increase15s
+        expr: |
+          15 * sum by (route) (rate(valley_table_requests_total{job="kubernetes-pods",namespace="garz-ai",route!="health"}[5m]))
+
+      - record: route:valley_table_request_seconds:p95_1h
+        expr: |
+          histogram_quantile(0.95, sum by (route, le) (
+            rate(valley_table_request_seconds_bucket{job="kubernetes-pods",namespace="garz-ai",route!="health"}[1h])
+          ))
