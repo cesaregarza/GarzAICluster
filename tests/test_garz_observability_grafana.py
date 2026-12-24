@@ -43,7 +43,8 @@ class GrafanaTests(unittest.TestCase):
         for volume in self.pod()["volumes"]:
             if volume["name"].startswith("grafana-dashboard-") and volume["name"] != "grafana-dashboard-providers":
                 data = self.named("ConfigMap", volume["configMap"]["name"])["data"]
-                boards += [json.loads(data[item["key"]]) for item in volume["configMap"]["items"]]
+                keys = [item["key"] for item in volume["configMap"].get("items", [])] or data  # a folder is mounted whole
+                boards += [json.loads(data[key]) for key in keys]
         return boards
 
     def test_a_login_is_required(self) -> None:
@@ -90,7 +91,7 @@ class GrafanaTests(unittest.TestCase):
                   if mount["name"].startswith("grafana-dashboard-") and mount["name"] != "grafana-dashboard-providers"]
         archived = [path for path in mounts if path.startswith("/var/lib/grafana/dashboards/auto/")]
         self.assertEqual(sorted(set(mounts) - set(archived)), ["/var/lib/grafana/dashboards/valley-table"])
-        self.assertEqual(len(archived), len(self.dashboards()) - 1)
+        self.assertEqual(len(archived), len([board for board in self.dashboards() if "valley-table" not in board["tags"]]))
 
     def test_the_valley_table_dashboard_reads_only_its_own_pods(self) -> None:
         board = next(board for board in self.dashboards() if board["uid"] == "valley-table")
