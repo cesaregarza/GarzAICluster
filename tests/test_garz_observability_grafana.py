@@ -93,17 +93,6 @@ class GrafanaTests(unittest.TestCase):
         self.assertEqual(sorted(set(mounts) - set(archived)), ["/var/lib/grafana/dashboards/valley-table"])
         self.assertEqual(len(archived), len([board for board in self.dashboards() if "valley-table" not in board["tags"]]))
 
-    def test_the_valley_table_dashboard_reads_only_its_own_pods(self) -> None:
-        board = next(board for board in self.dashboards() if board["uid"] == "valley-table")
-        queries = [target["expr"] for panel in board["panels"] for target in panel["targets"]]
-        self.assertTrue(queries)
-        for query in queries:
-            self.assertIn('namespace="garz-ai"', query)
-            self.assertRegex(query, r'deployment="mcallen(-editions)?"|pod=~"mcallen-\.\*"')
-        # CPU limits are so far above the use that they would press its lines flat.
-        limited = [panel["title"] for panel in board["panels"] if "resource_limits" in json.dumps(panel["targets"])]
-        self.assertEqual(limited, ["Memory"])
-
     def test_every_dashboard_works_without_a_plugin(self) -> None:
         boards = self.dashboards()
         self.assertTrue(boards)

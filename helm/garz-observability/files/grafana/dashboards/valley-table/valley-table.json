@@ -1,35 +1,50 @@
 {
   "uid": "valley-table",
   "title": "Valley Table",
+  "description": "Is the restaurant guide healthy? Each number opens the page behind it. Numbers go back 15 days, because Prometheus keeps no more.",
   "tags": ["valley-table"],
   "schemaVersion": 39,
   "version": 1,
   "refresh": "1m",
   "time": {"from": "now-24h", "to": "now"},
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": ["valley-table"],
+      "title": "",
+      "asDropdown": false,
+      "keepTime": true,
+      "includeVars": false,
+      "targetBlank": false
+    }
+  ],
   "panels": [
     {
       "id": 1,
       "type": "stat",
       "title": "Live site",
-      "description": "Up when at least one pod of mcallen-editions passes its readiness check. This is the cluster's own view, not a visit from outside.",
+      "description": "Down means visitors get no answer: Running copies shows what happened just before.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"h": 5, "w": 8, "x": 0, "y": 0},
+      "gridPos": {"h": 3, "w": 6, "x": 0, "y": 0},
       "fieldConfig": {
         "defaults": {
           "noValue": "No data",
           "mappings": [
             {"type": "value", "options": {"0": {"text": "Down", "color": "red", "index": 0}}},
-            {"type": "range", "options": {"from": 1, "to": null, "result": {"text": "Up", "color": "green", "index": 1}}}
+            {
+              "type": "range",
+              "options": {"from": 1, "to": null, "result": {"text": "Up", "color": "green", "index": 9}}
+            }
           ],
-          "thresholds": {"mode": "absolute", "steps": [{"color": "text", "value": null}]}
+          "links": [{"title": "Open Running copies", "url": "/d/valley-table-copies?${__url_time_range}"}]
         },
         "overrides": []
       },
       "options": {
         "colorMode": "background",
         "graphMode": "none",
-        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false},
-        "textMode": "value"
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
       },
       "targets": [
         {
@@ -43,31 +58,31 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Older copy",
-      "description": "Ready when at least one pod of mcallen passes its readiness check. Off is not a problem while the live site is up.",
+      "title": "Alerts firing",
+      "description": "Any number here needs a look: the list below names them, and Alerts says what to do.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"h": 5, "w": 8, "x": 8, "y": 0},
+      "gridPos": {"h": 3, "w": 6, "x": 6, "y": 0},
       "fieldConfig": {
         "defaults": {
           "noValue": "No data",
           "mappings": [
-            {"type": "value", "options": {"0": {"text": "Off", "color": "text", "index": 0}}},
-            {"type": "range", "options": {"from": 1, "to": null, "result": {"text": "Ready", "color": "green", "index": 1}}}
+            {"type": "value", "options": {"0": {"text": "None", "color": "green", "index": 0}}},
+            {"type": "range", "options": {"from": 1, "to": null, "result": {"color": "red", "index": 9}}}
           ],
-          "thresholds": {"mode": "absolute", "steps": [{"color": "text", "value": null}]}
+          "links": [{"title": "Open Alerts", "url": "/d/valley-table-alerts?${__url_time_range}"}]
         },
         "overrides": []
       },
       "options": {
         "colorMode": "value",
         "graphMode": "none",
-        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false},
-        "textMode": "value"
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(kube_deployment_status_replicas_available{job=\"kube-state-metrics\",namespace=\"garz-ai\",deployment=\"mcallen\"})",
+          "expr": "count(ALERTS{alertname=~\"ValleyTable.*\",alertstate=\"firing\"}) or vector(0)",
           "instant": true,
           "range": false
         }
@@ -76,34 +91,34 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Restarts in the last 24 hours",
-      "description": "Container restarts in both copies. A new release starts new pods, which does not count.",
+      "title": "Newest edition served",
+      "description": "No means visitors may see older facts: Guide data names the reason.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"h": 5, "w": 8, "x": 16, "y": 0},
+      "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0},
       "fieldConfig": {
         "defaults": {
           "noValue": "No data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {"color": "green", "value": null},
-              {"color": "orange", "value": 1},
-              {"color": "red", "value": 3}
-            ]
-          }
+          "mappings": [
+            {"type": "value", "options": {"0": {"text": "Yes", "color": "green", "index": 0}}},
+            {
+              "type": "range",
+              "options": {"from": 1, "to": null, "result": {"text": "No", "color": "red", "index": 9}}
+            }
+          ],
+          "links": [{"title": "Open Guide data", "url": "/d/valley-table-guide?${__url_time_range}"}]
         },
         "overrides": []
       },
       "options": {
         "colorMode": "value",
         "graphMode": "none",
-        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false},
-        "textMode": "value"
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(round(increase(kube_pod_container_status_restarts_total{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-.*\"}[24h])))",
+          "expr": "(max(valley_table_edition_saved{job=\"kubernetes-pods\",namespace=\"garz-ai\"}) > bool max(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"}) or vector(0)) + max(valley_table_edition_problem{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
           "instant": true,
           "range": false
         }
@@ -111,62 +126,305 @@
     },
     {
       "id": 4,
-      "type": "timeseries",
-      "title": "Memory",
-      "description": "What each container holds. A container that reaches its dashed limit is stopped and restarted.",
+      "type": "stat",
+      "title": "Daily paid limit used",
+      "description": "At 100% the site stops making that call for a while: Paid features shows which one is closest.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"h": 10, "w": 12, "x": 0, "y": 5},
+      "gridPos": {"h": 3, "w": 6, "x": 18, "y": 0},
       "fieldConfig": {
-        "defaults": {"unit": "bytes", "min": 0, "color": {"mode": "palette-classic"}},
-        "overrides": [
-          {
-            "matcher": {"id": "byRegexp", "options": "/ limit$/"},
-            "properties": [
-              {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [8, 8]}},
-              {"id": "color", "value": {"mode": "fixed", "fixedColor": "text"}}
-            ]
-          }
-        ]
+        "defaults": {
+          "noValue": "No data",
+          "unit": "percent",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 80}, {"color": "red", "value": 100}]
+          },
+          "links": [{"title": "Open Paid features", "url": "/d/valley-table-paid?${__url_time_range}"}]
+        },
+        "overrides": []
       },
       "options": {
-        "legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]},
-        "tooltip": {"mode": "multi", "sort": "desc"}
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (app, container) (label_replace(container_memory_working_set_bytes{job=\"kubernetes-cadvisor\",namespace=\"garz-ai\",pod=~\"mcallen-.*\",container!=\"\",container!=\"POD\"}, \"app\", \"$1\", \"pod\", \"(mcallen|mcallen-editions)-[^-]+-[^-]+\"))",
-          "legendFormat": "{{app}} {{container}}"
-        },
-        {
-          "refId": "B",
-          "expr": "max by (app, container) (label_replace(kube_pod_container_resource_limits{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-.*\",resource=\"memory\",unit=\"byte\"}, \"app\", \"$1\", \"pod\", \"(mcallen|mcallen-editions)-[^-]+-[^-]+\"))",
-          "legendFormat": "{{app}} {{container}} limit"
+          "expr": "max(100 * max by (feature) (valley_table_paid_calls_last_day{job=\"kubernetes-pods\",namespace=\"garz-ai\"} / valley_table_paid_daily_limit{job=\"kubernetes-pods\",namespace=\"garz-ai\"}))",
+          "instant": true,
+          "range": false
         }
       ]
     },
     {
       "id": 5,
-      "type": "timeseries",
-      "title": "CPU",
-      "description": "Cores each container uses, averaged over five minutes.",
+      "type": "stat",
+      "title": "Visitor requests",
+      "description": "A sudden drop is as odd as a jump: Traffic and speed shows which kind of page changed. The cluster's own checks are not counted.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
-      "gridPos": {"h": 10, "w": 12, "x": 12, "y": 5},
+      "gridPos": {"h": 3, "w": 6, "x": 0, "y": 3},
       "fieldConfig": {
-        "defaults": {"unit": "none", "decimals": 3, "min": 0, "color": {"mode": "palette-classic"}},
+        "defaults": {
+          "noValue": "No data",
+          "unit": "locale",
+          "decimals": 0,
+          "links": [{"title": "Open Traffic and speed", "url": "/d/valley-table-traffic?${__url_time_range}"}]
+        },
         "overrides": []
       },
       "options": {
-        "legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull", "max"]},
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s[$__range]))",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Faults",
+      "description": "More than a few an hour is bad: Traffic and speed shows which part of the site they come from.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 6, "y": 3},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "locale",
+          "decimals": 0,
+          "links": [{"title": "Open Traffic and speed", "url": "/d/valley-table-traffic?${__url_time_range}"}]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind!=\"guide_load\"}[$__range]))",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Slowest 5% of pages",
+      "description": "Over a second is slow, because one page in twenty takes at least this long: Traffic and speed shows which kind.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 12, "y": 3},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "s",
+          "links": [{"title": "Open Traffic and speed", "url": "/d/valley-table-traffic?${__url_time_range}"}]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(valley_table_request_seconds_bucket{job=\"kubernetes-pods\",namespace=\"garz-ai\",route!~\"health|files|similar_dishes|drive_time\"}[$__range])))",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Restarts",
+      "description": "Any restart is worth a look, because only a release should stop a copy: Running copies gives the reason.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 18, "y": 3},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 1}, {"color": "red", "value": 3}]
+          },
+          "links": [{"title": "Open Running copies", "url": "/d/valley-table-copies?${__url_time_range}"}]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(round(increase(kube_pod_container_status_restarts_total{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-.*\"}[$__range])))",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Firing now",
+      "description": "Anything listed here needs a look: the Alerts page says what each one means and what to do.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 9, "w": 12, "x": 0, "y": 6},
+      "fieldConfig": {
+        "defaults": {"noValue": "Nothing is firing", "custom": {"align": "auto", "minWidth": 78}},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "Alert"},
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ValleyTableDown": {"text": "The site is down", "index": 0},
+                      "ValleyTableErrors": {"text": "Too many errors", "index": 1},
+                      "ValleyTableEditionNotServed": {"text": "Edition not served", "index": 2},
+                      "ValleyTablePaidFeatureNearLimit": {"text": "Paid limit near", "index": 3},
+                      "ValleyTableNumbersMissing": {"text": "Numbers can't be read", "index": 4}
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {"matcher": {"id": "byName", "options": "Alert"}, "properties": [{"id": "custom.width", "value": 170}]},
+          {
+            "matcher": {"id": "byName", "options": "Since"},
+            "properties": [{"id": "unit", "value": "dateTimeFromNow"}, {"id": "custom.minWidth", "value": 110}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "Feature"},
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "similar_dishes": {"text": "Similar dishes", "index": 0},
+                      "dish_check": {"text": "Dish check", "index": 1},
+                      "drive_time": {"text": "Drive time", "index": 2}
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "Severity"},
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "critical": {"text": "Critical", "color": "red", "index": 0},
+                      "warning": {"text": "Warning", "color": "orange", "index": 1}
+                    }
+                  }
+                ]
+              },
+              {"id": "custom.cellOptions", "value": {"type": "color-text"}}
+            ]
+          }
+        ]
+      },
+      "options": {"showHeader": true, "cellHeight": "sm"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * (ALERTS_FOR_STATE{alertname=~\"ValleyTable.*\"} and on (alertname, feature) ALERTS{alertname=~\"ValleyTable.*\",alertstate=\"firing\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {"id": "filterFieldsByName", "options": {"include": {"names": ["alertname", "feature", "severity", "Value"]}}},
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {"alertname": 0, "feature": 1, "severity": 2, "Value": 3},
+            "renameByName": {"alertname": "Alert", "feature": "Feature", "severity": "Severity", "Value": "Since"}
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "text",
+      "title": "Where to look",
+      "transparent": false,
+      "gridPos": {"h": 9, "w": 12, "x": 12, "y": 6},
+      "options": {
+        "mode": "markdown",
+        "content": "- **[Traffic and speed](/d/valley-table-traffic?${__url_time_range})** What people ask for, what fails and how long answers take.\n- **[Paid features](/d/valley-table-paid?${__url_time_range})** Calls to outside services, against each limit.\n- **[Guide data](/d/valley-table-guide?${__url_time_range})** Which edition is served, and what the guide is missing.\n- **[Running copies](/d/valley-table-copies?${__url_time_range})** Memory, CPU, restarts and releases.\n- **[Alerts](/d/valley-table-alerts?${__url_time_range})** What fired, what it means, and whether messages go out.\n\nNumbers go back 15 days, because Prometheus keeps no more."
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Visitor requests per hour",
+      "description": "An empty stretch means no visitors or no numbers: Alerts shows whether Prometheus could read the site then.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 7, "w": 24, "x": 0, "y": 15},
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0,
+          "color": {"mode": "fixed", "fixedColor": "#338ced"},
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": -1,
+            "barWidthFactor": 0.8,
+            "fillOpacity": 100,
+            "lineWidth": 0,
+            "stacking": {"mode": "normal", "group": "A"},
+            "axisSoftMax": 4
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {"showLegend": false, "displayMode": "list", "placement": "bottom"},
         "tooltip": {"mode": "multi", "sort": "desc"}
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (app, container) (label_replace(rate(container_cpu_usage_seconds_total{job=\"kubernetes-cadvisor\",namespace=\"garz-ai\",pod=~\"mcallen-.*\",container!=\"\",container!=\"POD\"}[5m]), \"app\", \"$1\", \"pod\", \"(mcallen|mcallen-editions)-[^-]+-[^-]+\"))",
-          "legendFormat": "{{app}} {{container}}"
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s[1h]))",
+          "legendFormat": "Requests"
         }
-      ]
+      ],
+      "interval": "1h"
     }
   ]
 }
