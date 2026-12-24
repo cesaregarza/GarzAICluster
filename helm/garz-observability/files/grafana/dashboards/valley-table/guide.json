@@ -1,0 +1,519 @@
+{
+  "uid": "valley-table-guide",
+  "title": "Guide data",
+  "description": "Which edition of the guide visitors get, and what it is missing. Numbers go back 15 days, because Prometheus keeps no more.",
+  "tags": ["valley-table"],
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5m",
+  "time": {"from": "now-24h", "to": "now"},
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": ["valley-table"],
+      "title": "",
+      "asDropdown": false,
+      "keepTime": true,
+      "includeVars": false,
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Edition served",
+      "description": "Built-in guide means no published edition could be loaded: Edition problems gives the reason.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 0, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "mappings": [{"type": "value", "options": {"0": {"text": "Built-in guide", "color": "red", "index": 0}}}],
+          "thresholds": {"mode": "absolute", "steps": [{"color": "text", "value": null}]}
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Newest edition served",
+      "description": "No for more than a few minutes is a fault: the two charts below show since when and why.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 6, "y": 0},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "mappings": [
+            {"type": "value", "options": {"0": {"text": "Yes", "color": "green", "index": 0}}},
+            {
+              "type": "range",
+              "options": {"from": 1, "to": null, "result": {"text": "No", "color": "red", "index": 9}}
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(max(valley_table_edition_saved{job=\"kubernetes-pods\",namespace=\"garz-ai\"}) > bool max(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"}) or vector(0)) + max(valley_table_edition_problem{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Guide's age in days",
+      "description": "Old is not a fault, because a check that finds nothing new is a good result: only an edition that isn't served is.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0},
+      "fieldConfig": {"defaults": {"noValue": "No data", "decimals": 0}, "overrides": []},
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "floor((time() - max(valley_table_guide_date_timestamp_seconds{job=\"kubernetes-pods\",namespace=\"garz-ai\"})) / 86400)",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Places in the guide",
+      "description": "A sudden drop means places were lost in the last edition: compare it with the edition before.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 3, "w": 6, "x": 18, "y": 0},
+      "fieldConfig": {"defaults": {"noValue": "No data", "unit": "locale", "decimals": 0}, "overrides": []},
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value",
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(max by (chain) (valley_table_places{job=\"kubernetes-pods\",namespace=\"garz-ai\"}))",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Editions",
+      "description": "The lines should be one: a gap means the newest edition reached the site but isn't served, and the next chart says why.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 9, "w": 12, "x": 0, "y": 3},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": null,
+          "color": {"mode": "palette-classic"},
+          "decimals": 0,
+          "custom": {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "lineInterpolation": "stepAfter"}
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "newest"},
+            "properties": [
+              {"id": "displayName", "value": "Newest edition the site has"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "served"},
+            "properties": [
+              {"id": "displayName", "value": "Edition served"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "Newest edition the site has"},
+            "properties": [{"id": "custom.lineWidth", "value": 6}]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "calcs": []},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(valley_table_edition_saved{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
+          "legendFormat": "newest"
+        },
+        {
+          "refId": "B",
+          "expr": "max(valley_table_edition_served{job=\"kubernetes-pods\",namespace=\"garz-ai\"})",
+          "legendFormat": "served"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "state-timeline",
+      "title": "Edition problems",
+      "description": "Red is a fault while it lasts: the site's log and its edition diagnostics have the details.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 9, "w": 12, "x": 12, "y": 3},
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {"text": "Fine", "color": "#2c3036", "index": 0},
+                "1": {"text": "In the way", "color": "red", "index": 1}
+              }
+            }
+          ],
+          "color": {"mode": "fixed", "fixedColor": "#2c3036"},
+          "custom": {"fillOpacity": 85, "lineWidth": 0}
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "bundled-guide"},
+            "properties": [{"id": "displayName", "value": "Built-in guide only"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "manifest-unreadable"},
+            "properties": [{"id": "displayName", "value": "List can't be read"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "manifest-invalid"},
+            "properties": [{"id": "displayName", "value": "List is broken"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "generation-conflict"},
+            "properties": [{"id": "displayName", "value": "Number used twice"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "generation-regression"},
+            "properties": [{"id": "displayName", "value": "Number went back"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "edition-unreadable"},
+            "properties": [{"id": "displayName", "value": "Edition can't be read"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "hash-mismatch"},
+            "properties": [{"id": "displayName", "value": "Edition is damaged"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "build-failed"},
+            "properties": [{"id": "displayName", "value": "Edition won't load"}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "other"},
+            "properties": [{"id": "displayName", "value": "Another problem"}]
+          }
+        ]
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "never",
+        "alignValue": "left",
+        "rowHeight": 0.7,
+        "legend": {"displayMode": "list", "placement": "bottom", "showLegend": true},
+        "tooltip": {"mode": "single", "sort": "none"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (reason) (max_over_time(valley_table_edition_problem{job=\"kubernetes-pods\",namespace=\"garz-ai\"}[$__interval]))",
+          "legendFormat": "{{reason}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "What places are missing now",
+      "description": "A high share is work to do rather than a fault: the charts below show whether it is shrinking.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 6, "w": 24, "x": 0, "y": 12},
+      "fieldConfig": {
+        "defaults": {"noValue": "No data", "custom": {"align": "auto", "minWidth": 78}},
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "Places without"},
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "dishes": {"text": "Any dish", "index": 0},
+                      "prices": {"text": "A checked price", "index": 1},
+                      "hours": {"text": "Hours", "index": 2}
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "Places without"},
+            "properties": [{"id": "custom.width", "value": 130}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "Chains, %"},
+            "properties": [{"id": "unit", "value": "percent"}, {"id": "decimals", "value": 0}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "Everyone else, %"},
+            "properties": [{"id": "unit", "value": "percent"}, {"id": "decimals", "value": 0}]
+          },
+          {
+            "matcher": {"id": "byName", "options": "All, %"},
+            "properties": [{"id": "unit", "value": "percent"}, {"id": "decimals", "value": 0}]
+          }
+        ]
+      },
+      "options": {"showHeader": true, "cellHeight": "sm"},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (missing) (valley_table_places_missing{job=\"kubernetes-pods\",namespace=\"garz-ai\",chain=\"yes\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "expr": "100 * max by (missing) (valley_table_places_missing{job=\"kubernetes-pods\",namespace=\"garz-ai\",chain=\"yes\"}) / scalar(max(valley_table_places{job=\"kubernetes-pods\",namespace=\"garz-ai\",chain=\"yes\"}))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "expr": "max by (missing) (valley_table_places_missing{job=\"kubernetes-pods\",namespace=\"garz-ai\",chain=\"no\"})",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "D",
+          "expr": "100 * max by (missing) (valley_table_places_missing{job=\"kubernetes-pods\",namespace=\"garz-ai\",chain=\"no\"}) / scalar(max(valley_table_places{job=\"kubernetes-pods\",namespace=\"garz-ai\",chain=\"no\"}))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "E",
+          "expr": "sum by (missing) (max by (chain, missing) (valley_table_places_missing{job=\"kubernetes-pods\",namespace=\"garz-ai\"}))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "F",
+          "expr": "100 * sum by (missing) (max by (chain, missing) (valley_table_places_missing{job=\"kubernetes-pods\",namespace=\"garz-ai\"})) / scalar(sum(max by (chain) (valley_table_places{job=\"kubernetes-pods\",namespace=\"garz-ai\"})))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {"id": "merge", "options": {}},
+        {
+          "id": "filterFieldsByName",
+          "options": {"include": {"names": ["missing", "Value #A", "Value #B", "Value #C", "Value #D", "Value #E", "Value #F"]}}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {"missing": 0, "Value #A": 1, "Value #B": 2, "Value #C": 3, "Value #D": 4, "Value #E": 5, "Value #F": 6},
+            "renameByName": {
+              "missing": "Places without",
+              "Value #A": "Chains",
+              "Value #B": "Chains, %",
+              "Value #C": "Everyone else",
+              "Value #D": "Everyone else, %",
+              "Value #E": "All",
+              "Value #F": "All, %"
+            }
+          }
+        },
+        {"id": "sortBy", "options": {"sort": [{"field": "All", "desc": true}]}}
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Places without any dish",
+      "description": "A rise after an edition means dishes were lost: compare it with the edition before. This counts places with no dish of any kind, and not the 204 more that had only an old sample dish in December 2026.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 18},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "color": {"mode": "palette-classic"},
+          "decimals": 0,
+          "custom": {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never"}
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "yes"},
+            "properties": [
+              {"id": "displayName", "value": "Chains"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "no"},
+            "properties": [
+              {"id": "displayName", "value": "Everyone else"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "calcs": []},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (chain) (valley_table_places_missing{job=\"kubernetes-pods\",namespace=\"garz-ai\",missing=\"dishes\"})",
+          "legendFormat": "{{chain}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Places without a checked price",
+      "description": "A rise after an edition means prices were lost: compare it with the edition before. Prices count only when they come from a checked menu.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 18},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "color": {"mode": "palette-classic"},
+          "decimals": 0,
+          "custom": {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never"}
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "yes"},
+            "properties": [
+              {"id": "displayName", "value": "Chains"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "no"},
+            "properties": [
+              {"id": "displayName", "value": "Everyone else"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "calcs": []},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (chain) (valley_table_places_missing{job=\"kubernetes-pods\",namespace=\"garz-ai\",missing=\"prices\"})",
+          "legendFormat": "{{chain}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Places without hours",
+      "description": "A rise after an edition means hours were lost: compare it with the edition before. A chain is a place whose brand has more than one location.",
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 18},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "color": {"mode": "palette-classic"},
+          "decimals": 0,
+          "custom": {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never"}
+        },
+        "overrides": [
+          {
+            "matcher": {"id": "byName", "options": "yes"},
+            "properties": [
+              {"id": "displayName", "value": "Chains"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#338ced"}}
+            ]
+          },
+          {
+            "matcher": {"id": "byName", "options": "no"},
+            "properties": [
+              {"id": "displayName", "value": "Everyone else"},
+              {"id": "color", "value": {"mode": "fixed", "fixedColor": "#e76624"}}
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom", "calcs": []},
+        "tooltip": {"mode": "multi", "sort": "desc"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (chain) (valley_table_places_missing{job=\"kubernetes-pods\",namespace=\"garz-ai\",missing=\"hours\"})",
+          "legendFormat": "{{chain}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {"h": 2, "w": 24, "x": 0, "y": 26},
+      "options": {"mode": "markdown", "content": "Numbers go back 15 days, because Prometheus keeps no more."}
+    }
+  ]
+}
