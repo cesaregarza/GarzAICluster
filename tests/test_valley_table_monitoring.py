@@ -106,6 +106,17 @@ class ValleyTableMonitoringTests(unittest.TestCase):
             if not target.get("instant"):
                 self.assertNotRegex(target["expr"], r"valley_table_(requests_total|request_seconds_bucket)", panel)
 
+    def test_hourly_bars_reach_the_hour_that_is_still_running(self) -> None:
+        # Grafana asks only for full hours. A bar that looks back from one would leave out the newest faults.
+        hourly = [panel for page in self.pages.values() for panel in page["panels"]
+                  if panel.get("fieldConfig", {}).get("defaults", {}).get("custom", {}).get("drawStyle") == "bars"]
+        self.assertTrue(hourly)
+        for panel in hourly:
+            self.assertEqual((panel["interval"], panel["fieldConfig"]["defaults"]["custom"]["barAlignment"]), ("1h", 1), panel["title"])
+            self.assertIn("The last bar is the hour so far.", panel["description"], panel["title"])
+            for target in panel["targets"]:
+                self.assertEqual(re.findall(r"\[\w+\](?: offset -?\w+)?", target["expr"]), ["[1h] offset -1h"], panel["title"])
+
     def test_every_alert_says_what_is_wrong_and_opens_the_page_that_explains_it(self) -> None:
         self.assertEqual(len(self.alerts), 5)
         for name, alert in self.alerts.items():

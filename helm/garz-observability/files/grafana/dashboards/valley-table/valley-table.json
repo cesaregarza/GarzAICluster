@@ -393,7 +393,7 @@
       "id": 11,
       "type": "timeseries",
       "title": "Visitor requests per hour",
-      "description": "An empty stretch means no visitors or no numbers: Alerts shows whether Prometheus could read the site then.",
+      "description": "An empty stretch means no visitors or no numbers: Alerts shows whether Prometheus could read the site then. The last bar is the hour so far.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 7, "w": 24, "x": 0, "y": 15},
       "fieldConfig": {
@@ -403,7 +403,7 @@
           "color": {"mode": "fixed", "fixedColor": "#338ced"},
           "custom": {
             "drawStyle": "bars",
-            "barAlignment": -1,
+            "barAlignment": 1,
             "barWidthFactor": 0.8,
             "fillOpacity": 100,
             "lineWidth": 0,
@@ -420,7 +420,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s[1h]))",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s[1h] offset -1h))",
           "legendFormat": "Requests"
         }
       ],

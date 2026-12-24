@@ -359,7 +359,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Restarts per hour",
-      "description": "Any bar is worth a look: the table beside it gives the reason. A release starts new copies, which does not count.",
+      "description": "Any bar is worth a look: the table beside it gives the reason. A release starts new copies, which does not count. The last bar is the hour so far.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 18},
       "fieldConfig": {
@@ -369,7 +369,7 @@
           "color": {"mode": "palette-classic"},
           "custom": {
             "drawStyle": "bars",
-            "barAlignment": -1,
+            "barAlignment": 1,
             "barWidthFactor": 0.8,
             "fillOpacity": 100,
             "lineWidth": 0,
@@ -408,7 +408,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (copy, container) (label_replace(label_replace(round(increase(kube_pod_container_status_restarts_total{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-.*\"}[1h])), \"copy\", \"older copy\", \"pod\", \"mcallen-[^-]+-[^-]+\"), \"copy\", \"live site\", \"pod\", \"mcallen-editions-[^-]+-[^-]+\"))",
+          "expr": "max by (copy, container) (label_replace(label_replace(round(increase(kube_pod_container_status_restarts_total{job=\"kube-state-metrics\",namespace=\"garz-ai\",pod=~\"mcallen-.*\"}[1h] offset -1h)), \"copy\", \"older copy\", \"pod\", \"mcallen-[^-]+-[^-]+\"), \"copy\", \"live site\", \"pod\", \"mcallen-editions-[^-]+-[^-]+\"))",
           "legendFormat": "{{copy}} {{container}}"
         }
       ],

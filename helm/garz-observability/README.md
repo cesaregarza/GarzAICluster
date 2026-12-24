@@ -79,7 +79,7 @@ chart. `route:valley_table_requests:increase15s` and
 `route:valley_table_request_seconds:p95_1h` keep one line for each kind of page.
 With them, every page was loaded over 14 made-up days of four releases each, on a
 Prometheus with the live limits. The slowest answer took about 4 seconds, and
-Prometheus grew by 66 MiB.
+Prometheus grew by less than 80 MiB.
 
 If a panel says "No data":
 

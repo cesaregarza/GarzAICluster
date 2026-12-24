@@ -140,7 +140,7 @@
       "id": 5,
       "type": "timeseries",
       "title": "Requests per hour",
-      "description": "One color that grows alone means one part of the site is being used, or misused: unknown addresses are mostly bots.",
+      "description": "One color that grows alone means one part of the site is being used, or misused: unknown addresses are mostly bots. The last bar is the hour so far.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 9, "w": 24, "x": 0, "y": 3},
       "fieldConfig": {
@@ -150,7 +150,7 @@
           "color": {"mode": "palette-classic"},
           "custom": {
             "drawStyle": "bars",
-            "barAlignment": -1,
+            "barAlignment": 1,
             "barWidthFactor": 0.8,
             "fillOpacity": 100,
             "lineWidth": 0,
@@ -224,42 +224,42 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"home\"}[1h]))",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"home\"}[1h] offset -1h))",
           "legendFormat": "home"
         },
         {
           "refId": "B",
-          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"place\"}[1h]))",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"place\"}[1h] offset -1h))",
           "legendFormat": "place"
         },
         {
           "refId": "C",
-          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"search\"}[1h]))",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"search\"}[1h] offset -1h))",
           "legendFormat": "search"
         },
         {
           "refId": "D",
-          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"similar_dishes\"}[1h]))",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"similar_dishes\"}[1h] offset -1h))",
           "legendFormat": "similar_dishes"
         },
         {
           "refId": "E",
-          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"drive_time\"}[1h]))",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"drive_time\"}[1h] offset -1h))",
           "legendFormat": "drive_time"
         },
         {
           "refId": "F",
-          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"mcp\"}[1h]))",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"mcp\"}[1h] offset -1h))",
           "legendFormat": "mcp"
         },
         {
           "refId": "G",
-          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"files|guide|data|pages\"}[1h]))",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"files|guide|data|pages\"}[1h] offset -1h))",
           "legendFormat": "files"
         },
         {
           "refId": "H",
-          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"other\"}[1h]))",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"other\"}[1h] offset -1h))",
           "legendFormat": "other"
         }
       ],
@@ -410,7 +410,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Faults per hour",
-      "description": "A bar in most hours is bad, even where the visitor still got an answer: the site's log names the error. The filter doesn't change this chart.",
+      "description": "A bar in most hours is bad, even where the visitor still got an answer: the site's log names the error. The filter doesn't change this chart. The last bar is the hour so far.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 13, "w": 12, "x": 0, "y": 20},
       "fieldConfig": {
@@ -420,7 +420,7 @@
           "color": {"mode": "palette-classic"},
           "custom": {
             "drawStyle": "bars",
-            "barAlignment": -1,
+            "barAlignment": 1,
             "barWidthFactor": 0.8,
             "fillOpacity": 100,
             "lineWidth": 0,
@@ -480,32 +480,32 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"place\"}[1h]))",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"place\"}[1h] offset -1h))",
           "legendFormat": "place"
         },
         {
           "refId": "B",
-          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"mcp\"}[1h]))",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"mcp\"}[1h] offset -1h))",
           "legendFormat": "mcp"
         },
         {
           "refId": "C",
-          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"similar_dishes\"}[1h]))",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"similar_dishes\"}[1h] offset -1h))",
           "legendFormat": "similar_dishes"
         },
         {
           "refId": "D",
-          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"drive_time\"}[1h]))",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"drive_time\"}[1h] offset -1h))",
           "legendFormat": "drive_time"
         },
         {
           "refId": "E",
-          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"crash\"}[1h]))",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"crash\"}[1h] offset -1h))",
           "legendFormat": "crash"
         },
         {
           "refId": "F",
-          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"metrics\"}[1h]))",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind=\"metrics\"}[1h] offset -1h))",
           "legendFormat": "metrics"
         }
       ],

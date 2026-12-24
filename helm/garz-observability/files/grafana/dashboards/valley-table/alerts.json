@@ -367,7 +367,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Messages sent, every app",
-      "description": "None in an hour when something fired is bad: compare Past alerts. Alertmanager counts all apps together.",
+      "description": "None in an hour when something fired is bad: compare Past alerts. Alertmanager counts all apps together. The last bar is the hour so far.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 7, "w": 12, "x": 0, "y": 26},
       "fieldConfig": {
@@ -377,7 +377,7 @@
           "color": {"mode": "fixed", "fixedColor": "#338ced"},
           "custom": {
             "drawStyle": "bars",
-            "barAlignment": -1,
+            "barAlignment": 1,
             "barWidthFactor": 0.8,
             "fillOpacity": 100,
             "lineWidth": 0,
@@ -394,7 +394,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(alertmanager_notifications_total{job=\"alertmanager\"}[1h]))",
+          "expr": "sum(increase(alertmanager_notifications_total{job=\"alertmanager\"}[1h] offset -1h))",
           "legendFormat": "Messages"
         }
       ],
@@ -404,7 +404,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Messages failed, every app",
-      "description": "Any bar means a message may not have arrived: Alertmanager's log says why.",
+      "description": "Any bar means a message may not have arrived: Alertmanager's log says why. The last bar is the hour so far.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 7, "w": 12, "x": 12, "y": 26},
       "fieldConfig": {
@@ -414,7 +414,7 @@
           "color": {"mode": "fixed", "fixedColor": "#eb6263"},
           "custom": {
             "drawStyle": "bars",
-            "barAlignment": -1,
+            "barAlignment": 1,
             "barWidthFactor": 0.8,
             "fillOpacity": 100,
             "lineWidth": 0,
@@ -431,7 +431,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(alertmanager_notifications_failed_total{job=\"alertmanager\"}[1h]))",
+          "expr": "sum(increase(alertmanager_notifications_failed_total{job=\"alertmanager\"}[1h] offset -1h))",
           "legendFormat": "Failed messages"
         }
       ],
