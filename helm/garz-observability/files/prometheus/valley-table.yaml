@@ -1,4 +1,4 @@
-# Two records for the Valley Table dashboards.
+# Two records for the Valley Table dashboards, and the site's alerts.
 groups:
   # Every release starts about 460 new series, so adding up two weeks of them takes too long while a dashboard opens.
   # These keep one line for each kind of page. The cluster's own health checks are not visitors and are left out.
@@ -16,3 +16,97 @@ groups:
           histogram_quantile(0.95, sum by (route, le) (
             rate(valley_table_request_seconds_bucket{job="kubernetes-pods",namespace="garz-ai",route!="health"}[1h])
           ))
+
+  # An old guide is not a fault: a check that finds nothing new to publish is a good result. No alert here looks at
+  # the guide's age.
+  - name: valley-table-alerts
+    rules:
+      - alert: ValleyTableDown
+        # The site's metrics page answers even when the site isn't ready, so this asks the cluster. The second half is
+        # for a site that was taken away: the cluster still reports, but not on it.
+        expr: |
+          sum(kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}) == 0
+            or on ()
+          (
+            sum(absent(kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}))
+              and on ()
+            max(up{job="kube-state-metrics"}) == 1
+          )
+        for: 3m
+        labels:
+          severity: critical
+          service: valley-table
+        annotations:
+          summary: Valley Table is down
+          description: For 3 minutes no copy of the site has been ready to answer visitors.
+          dashboard: https://grafana.garz.ai/d/valley-table-copies
+
+      - alert: ValleyTableErrors
+        # This counts faults by kind and not 5xx answers. A paid search that keeps failing behind a normal page is a
+        # fault, and a 501 for a bot's odd request is not. A guide that won't load is retried every few seconds and has
+        # its own alert below.
+        expr: |
+          round(sum(increase(valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",kind!~"guide_load|metrics"}[15m]))) >= 5
+            and
+          sum(increase(valley_table_errors_total{job="kubernetes-pods",namespace="garz-ai",kind!~"guide_load|metrics"}[15m]))
+            > 0.05 *
+          sum(increase(valley_table_requests_total{job="kubernetes-pods",namespace="garz-ai",route!="health"}[15m]))
+        for: 5m
+        labels:
+          severity: warning
+          service: valley-table
+        annotations:
+          summary: Valley Table has too many errors
+          description: At least 5 faults in 15 minutes, and more than one for every 20 visitor requests.
+          dashboard: https://grafana.garz.ai/d/valley-table-traffic
+
+      - alert: ValleyTableEditionNotServed
+        # The site picks up a new edition within seconds of its arrival, so 5 minutes is a fault.
+        expr: |
+          max(valley_table_edition_saved{job="kubernetes-pods",namespace="garz-ai"})
+            > max(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"})
+            or on ()
+          max(valley_table_edition_problem{job="kubernetes-pods",namespace="garz-ai"}) == 1
+        for: 5m
+        labels:
+          severity: warning
+          service: valley-table
+        annotations:
+          summary: Valley Table can't serve its newest edition
+          description: For 5 minutes a copy of the site has not loaded the newest edition it was given, or has only the guide built into it. Visitors may see older facts.
+          dashboard: https://grafana.garz.ai/d/valley-table-guide
+
+      - alert: ValleyTablePaidFeatureNearLimit
+        expr: |
+          max by (feature) (
+            valley_table_paid_calls_last_day{job="kubernetes-pods",namespace="garz-ai"}
+              / valley_table_paid_daily_limit{job="kubernetes-pods",namespace="garz-ai"}
+          ) >= 0.8
+        for: 5m
+        labels:
+          severity: warning
+          service: valley-table
+        annotations:
+          summary: Valley Table is close to a daily limit for paid calls
+          description: "{{ $labels.feature }} has used {{ $value | humanizePercentage }} of its daily calls. At the limit the site stops making them until older calls are a day old. The rest of the site keeps working."
+          dashboard: https://grafana.garz.ai/d/valley-table-paid
+
+      - alert: ValleyTableNumbersMissing
+        # The alerts above only know what Prometheus can read: the site's own page for errors, editions and paid calls,
+        # and the cluster's report for the site being down.
+        expr: |
+          (
+            sum(kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}) > 0
+              unless on ()
+            max(up{job="kubernetes-pods",namespace="garz-ai",pod=~"mcallen-editions-.*"}) == 1
+          )
+            or on ()
+          absent(up{job="kube-state-metrics"} == 1)
+        for: 10m
+        labels:
+          severity: warning
+          service: valley-table
+        annotations:
+          summary: Prometheus can't read Valley Table's numbers
+          description: The site itself may be fine, but for 10 minutes Prometheus has not read its numbers. While this lasts, the other Valley Table alerts can't be trusted, even when they are silent.
+          dashboard: https://grafana.garz.ai/d/valley-table-alerts
