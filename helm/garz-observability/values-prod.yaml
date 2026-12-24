@@ -47,6 +47,12 @@ monitoring:
           app.kubernetes.io/instance: agent-control-plane
           app.kubernetes.io/component: api
         port: 9090
+      # The restaurant guide's live web pods. Their metrics port is on no Service or Ingress.
+      - namespace: garz-ai
+        podSelector:
+          app.kubernetes.io/name: mcallen-editions
+          app.kubernetes.io/component: web-preview
+        port: 9109
   cilium:
     prometheusEgressKubeAPI:
       enabled: true
