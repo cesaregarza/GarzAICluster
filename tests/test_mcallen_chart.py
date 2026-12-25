@@ -262,7 +262,7 @@ class McAllenChartTests(unittest.TestCase):
                 expected["Deployment", name]["spec"]["replicas"] = 0
                 self.assertEqual(self.resources(*flags(BESIDE | {"serve": serve, key: 0})), expected)
 
-    def test_the_tables_site_differs_from_the_live_one_only_in_where_the_restaurants_come_from(self):
+    def test_the_tables_site_differs_from_the_editions_one_only_in_its_size_and_where_the_restaurants_come_from(self):
         docs = self.resources(*flags(BESIDE | {"tables.conventionsSha256": "", "tables.conventionsPlacesSha256": "",
                                                "editions.conventionsSha256": "", "tables.progressDeadlineSeconds": 1200}))
         self.assertEqual(docs["Deployment", "mcallen-tables"]["spec"]["progressDeadlineSeconds"], 1200)
@@ -287,12 +287,16 @@ class McAllenChartTests(unittest.TestCase):
             "items": [{"key": k, "path": k} for k in ("valley-table-reader", "ca.crt")],
         }})
 
+        requests = {"cpu": "20m", "memory": "64Mi"}
+        self.assertEqual(web["resources"], {"requests": requests, "limits": {"cpu": "1", "memory": "512Mi"}})
+        self.assertEqual(old_web["resources"], {"requests": requests, "limits": {"cpu": "500m", "memory": "256Mi"}})
+
         # Everything else is the live site's.
         keys = {"embeddings-key", "jev-key", "drive-key"}
         old_web["volumeMounts"] = [mount for mount in old_web["volumeMounts"] if mount["name"] in keys]
         live["spec"]["volumes"] = [volume for volume in live["spec"]["volumes"] if volume["name"] in keys]
         old_web["env"].remove({"name": "TMPDIR", "value": "/tmp"})
-        for changed in ("command", "image"):
+        for changed in ("command", "image", "resources"):
             del web[changed], old_web[changed]
         self.assertEqual(web, old_web)
         del new["spec"]["containers"], live["spec"]["containers"]
