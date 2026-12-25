@@ -3,7 +3,7 @@
 
 # The deployment that gets the visitors: mcallen, editions or tables. Only change it when that one's pods are ready.
 # mcallen is the original site. It is not the way back from the other two.
-serve: editions
+serve: tables
 
 # Copies of the original mcallen. editions and tables have a number of their own.
 replicaCount: 1
@@ -106,7 +106,7 @@ editions:
 # The third deployment, mcallen-tables. It reads the restaurants from the database's tables, so it has no reader, no
 # projection and no weekly hours. The README has the steps that bring it into use.
 tables:
-  enabled: false
+  enabled: true
   replicaCount: 1
   # How long a rollout may take before the cluster calls it failed. It changes only that report, and stops nothing.
   # A day, because the first pods wait unready until the tables are filled.
@@ -136,8 +136,8 @@ tables:
   metricsPort: 9109
   # Independently approved SHA-256 of rules.json and of places.json. Both or neither. Empty removes the mount and all
   # settings.
-  conventionsSha256: ""
-  conventionsPlacesSha256: ""
+  conventionsSha256: "111db61fb67ca33d24419b7010ef9ebcf80ebba83ee55352ed900abd0f6fcc73"
+  conventionsPlacesSha256: "a8e302c05f13ada07dbe41ebbb70302ecb883a7aa363c782d36e420c3b0b2fea"
   resources:
     requests:
       cpu: 20m
