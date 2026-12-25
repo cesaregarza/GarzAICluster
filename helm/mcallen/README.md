@@ -9,19 +9,34 @@ App code, data, tests, the Dockerfile and the release script live in
 `cesaregarza/valley-table` and are edited only there. This chart owns the
 deployments and holds no copy of the site. The original release uses
 `image.digest` and `image.sourceRevision`. The second release uses
-`editions.image` and `editions.reader`.
+`editions.image` and `editions.reader`. The third uses `tables.image`.
 
 Nothing deploys from the app repository. A change reaches the cluster only as a
 reviewed commit to this repository that Argo CD then syncs.
 
-## Staging and switching traffic
+## Which deployment gets the visitors
 
-Both Deployments run independently. The original `mcallen` keeps its existing
-weekly hours mount and selector. Only `mcallen-editions` runs the additional
-reader. Before syncing, provision the dedicated `mcallen-editions` Secret in
-the release namespace outside this repository. Only the reader mounts its
-two keys, with no service account token. Check both private image digests
-against the release artifacts before updating the pins.
+| Deployment | What it is | `serve` | Copies |
+| --- | --- | --- | --- |
+| `mcallen` | The original site, with the guide in its image and the weekly hours | `mcallen` | `replicaCount` |
+| `mcallen-editions` | Today's site. A reader beside it brings the guide as whole files | `editions` | `editions.replicaCount` |
+| `mcallen-tables` | The site that reads the database's tables. Off until `tables.enabled` is `true` | `tables` | `tables.replicaCount` |
+
+They run independently, each with labels and a number of copies of its own.
+`serve` alone says which one the Service leads visitors to. The render fails
+if `serve` has another value, and if the chosen deployment is off or has no
+copies. It can't see whether the pods are ready, so check that first.
+
+**`mcallen` is not the way back.** It is the original site and has nothing that
+was published since. Don't set `serve: mcallen` to undo a switch.
+
+## The deployment `mcallen-editions`
+
+Only `mcallen-editions` runs the additional reader. Before syncing, provision
+the dedicated `mcallen-editions` Secret in the release namespace outside this
+repository. Only the reader mounts its two keys, with no service account
+token. Check both private image digests against the release artifacts before
+updating the pins.
 
 The reader writes a separate 32 MiB in-memory projection for each pod. The
 web container mounts it read-only and has a 16 MiB temporary filesystem.
@@ -31,23 +46,98 @@ restriction before executing the server. Only DNS and HTTPS TCP ports are
 allowed. The existing provider mounts stay available to the web process.
 Keep the Ingress allowlist in sync with public assets and routes.
 
-Leave `editions.serve` false until direct checks confirm the new pods have
+Before visitors reach it, confirm with direct checks that its pods have
 adopted the verified guide. Check internal `/readyz`, the public response
 bytes, search results and reader freshness independently. A successful
 `/healthz` alone also occurs on a bundled fallback. The reader liveness
 check monitors the process so a temporary upstream outage can leave the
 last successful projection serving.
 
-Switch traffic by changing only `editions.serve` to true. Verify Service
-endpoints and direct responses before and after the switch. To switch back,
-first confirm the original deployment is healthy and still represents all
-approved changes. If so, restore the previous selector with
-`editions.serve: false`. Keep both releases available until recovery and
-the observation window are complete.
+## Moving to the database's tables
+
+`mcallen-tables` has the same limits, keys and protection as
+`mcallen-editions`. It has no reader, no projection and no weekly hours,
+because its web container reads the database itself. For that, this container
+alone may also open connections to the database's port.
+
+### Before the first step
+
+1. **The images.** `tables.image.digest` and `tables.image.sourceRevision` come
+   from the app's release script, as for the other two. The same release has the
+   old site's program too, and a reader is built from the same commit. Have both
+   ready: the way back needs them (step 3).
+2. **The Secret** `tables.database.secretName` in `garz-ai`. It comes from this
+   repository's encrypted file `secrets/garz-ai/mcallen-tables.enc.yaml`, which
+   has to be merged and synced first. It has two keys:
+   `tables.database.connection` with the connection string, and
+   `tables.database.certificate` with the certificate of the authority that
+   signed the database's. The login may only read. The
+   string must say `sslmode=verify-full` and
+   `sslrootcert=<tables.database.directory>/<tables.database.certificate>`. The
+   site has no other setting for this. Without them it also talks to a server
+   that only pretends to be the database.
+3. **The port.** `tables.database.port` is the one in the connection string. If
+   they differ, the pods run but never become ready, and `/readyz` says
+   `tables-unreadable`. The limit is on ports, not on hosts.
+4. **The approved suggestions,** if there are any. The rules file and the places
+   file each have an immutable Secret named
+   `mcallen-conventions-<first 16 digits of its SHA-256>`, one with the key
+   `rules.json` and one with `places.json`. Set `tables.conventionsSha256` and
+   `tables.conventionsPlacesSha256` to the full digests. With both empty, the
+   site runs without suggestions. One alone fails the render.
+5. **The monitoring** in `helm/garz-observability` knows the new deployment. It is
+   synced by hand, so look at what is running. Otherwise an alert says that
+   the site is down as soon as the old copies stop.
+6. **The database** has room for one more connection for each copy.
+
+### The three steps
+
+Each step is a change of `values.yaml`, and each takes effect when it is
+merged. `research/table-switch.md` in the app repository says when, and how to
+fill the tables and measure the new pods between steps 1 and 2.
+
+| Step | Change | What it does | The way back |
+| --- | --- | --- | --- |
+| 1. The new deployment beside the old one | `tables.enabled: true`, with the values above | Adds `mcallen-tables`. No visitor reaches it. Its pods answer `/healthz`, but `/readyz` only once the tables are filled | `tables.enabled: false` removes it |
+| 2. Move the visitors | `serve: tables` | Changes the Service's selector and nothing else | `serve: editions`, at once, as long as the old copies run |
+| 3. Stop the old one | `editions.replicaCount: 0`, and in the same change `editions.image` and `editions.reader` of the new release | Stops the old pods. The new images start nothing yet | `editions.replicaCount: 1`. Wait until the pod is ready, about a minute. Only then `serve: editions`, in a second merge, or visitors get errors for that minute |
+
+**Why step 3 changes the images.** The old pods take files of up to 4,000,000
+bytes and only a guide with at least one checked dish. The guide can outgrow that
+in its tables. The old site's program in the new release takes 16,000,000 bytes
+and any guide. Until step 3 nothing changes in the tables, so the old pods are
+good enough until then.
+
+Going back only moves visitors. The old site doesn't have what was published
+in the tables since. The same document says how to bring that along, and that
+comes first.
+
+### While the new pods wait
+
+A pod that isn't ready can wait as long as it has to. After
+`tables.progressDeadlineSeconds` Kubernetes reports that the rollout made no
+progress. It stops nothing and rolls nothing back, and when the pods become
+ready later, the rollout counts as complete. Argo CD shows the whole
+application as `Progressing` until then, and as `Degraded` after it.
+
+Neither holds up other changes. A sync applies only what changed and doesn't
+wait until it is healthy. The exception is a sync that also removes an object:
+`PruneLast` makes it wait until everything it applied is healthy, and it fails
+if one of those is `Degraded`. So don't remove anything together with step 1.
+
+But an application that is `Degraded` for days hides a real fault of today's
+site. So take step 1 on the day of the switch or the day before. If the switch
+moves, set `tables.replicaCount: 0`. The application is healthy then, and no
+connection is used. Set it back to 1 before the tables are filled.
+
+After the switch, set `tables.progressDeadlineSeconds` to 600, the usual value,
+so that a release that doesn't start is reported after ten minutes and not
+after a day. This restarts no pod.
 
 ## Metrics
 
-The live web container answers `/metrics` on port `editions.metricsPort`. The port
+The web containers of `mcallen-editions` and `mcallen-tables` answer `/metrics`
+on ports `editions.metricsPort` and `tables.metricsPort`. The port
 is on no Service or Ingress, so the page can't be opened from outside. Any pod in
 the cluster can read it. It holds only totals: no searches, places or visitors.
 Prometheus finds the pods by their annotations, and the network rule and the
@@ -57,6 +147,9 @@ An image from before the app's `--metrics-port` option does not start with it. T
 go back to one, empty `editions.metricsPort` in the same change.
 
 ## Reviewed suggestions
+
+This is about `mcallen-editions`. For `mcallen-tables`, see
+[Before the first step](#before-the-first-step).
 
 Before syncing, provision an immutable Secret in `garz-ai` outside this
 repository. Name it `mcallen-conventions-<first 16 lowercase SHA-256 digits>`
@@ -104,8 +197,9 @@ helm template mcallen helm/mcallen >/dev/null
 ```
 
 Rendering requires a complete, well-formed `image.digest` and `image.sourceRevision`,
-boolean values for `semantic.enabled`, `jev.enabled` and `hours.enabled`, and
-a `drive.provider` of `google`, `amazon` or `disabled`. Helm cannot tell whether
+boolean values for `semantic.enabled`, `jev.enabled`, `hours.enabled` and
+`tables.enabled`, a `drive.provider` of `google`, `amazon` or `disabled`, and a
+`serve` that names a deployment with copies. Helm cannot tell whether
 a digest exists. A wrong one leaves the new pod unable to
 pull, and the old pod keeps serving because old objects are kept until the new
 pod is healthy.
@@ -203,12 +297,12 @@ mount lets the app keep miles available when the key is absent. The server
 reads the key at startup. Roll the web pod after a key rotation or if the
 Secret first becomes available after startup.
 
-After the rollout, check `drive.provider` in `/api/guide` and confirm the
-prompt names the same provider. A fresh check requires explicit consent.
-Old tabs must reload before sharing with the new provider. No location is
-sent to a second provider on failure. To roll back routing alone, set
-`drive.provider: disabled` and wait for the new web pod before retiring
-the old Secret.
+After the rollout, check `drive.provider` in `/api/guide` (`/api/list` on
+`mcallen-tables`) and confirm the prompt names the same provider. A fresh
+check requires explicit consent. Old tabs must reload before sharing with the
+new provider. No location is sent to a second provider on failure. To roll
+back routing alone, set `drive.provider: disabled` and wait for the new web
+pod before retiring the old Secret.
 
 ## Weekly hours snapshot
 

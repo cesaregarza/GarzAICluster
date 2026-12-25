@@ -1,32 +1,14 @@
 {{- define "mcallen.deployment" -}}
 {{- $edition := .editionMode | default false -}}
 {{- $selector := ternary "mcallen.editionSelector" "mcallen.selectorLabels" $edition -}}
-{{- $semantic := .Values.semantic.enabled -}}
-{{- if not (kindIs "bool" $semantic) -}}
-{{- fail "semantic.enabled must be true or false" -}}
-{{- end -}}
-{{- $keyDir := "/var/run/secrets/valley-table" -}}
-{{- $jevEnabled := (.Values.jev | default dict).enabled -}}
-{{- if not (kindIs "bool" $jevEnabled) -}}
-{{- fail "jev.enabled must be true or false" -}}
-{{- end -}}
-{{- $jev := and $semantic $jevEnabled -}}
-{{- $jevDir := "/var/run/secrets/valley-table-jev" -}}
-{{- $provider := (.Values.drive | default dict).provider -}}
-{{- if not (has $provider (list "disabled" "google" "amazon")) -}}
-{{- fail "drive.provider must be disabled, google or amazon" -}}
-{{- end -}}
-{{- $drive := ne $provider "disabled" -}}
-{{- $driveDir := "/var/run/secrets/valley-table-drive" -}}
+{{- $keyMounts := include "mcallen.keyMounts" . | trim -}}
+{{- $keyVolumes := include "mcallen.keyVolumes" . | trim -}}
 {{- $hours := include "mcallen.hoursEnabled" . -}}
 {{- $hoursDir := "/var/run/valley-hours" -}}
 {{- $pin := .Values.editions.conventionsSha256 -}}
 {{- $evidence := get .Values.editions "conventionsEvidenceSha256" -}}
-{{- range $name, $value := dict "conventionsSha256" $pin "conventionsEvidenceSha256" $evidence -}}
-{{- if not (and (kindIs "string" $value) (or (eq $value "") (regexMatch "^[0-9a-f]{64}$" $value))) -}}
-{{- fail (printf "editions.%s must be empty or 64 lowercase hex characters" $name) -}}
-{{- end -}}
-{{- end -}}
+{{- include "mcallen.checkDigest" (dict "name" "editions.conventionsSha256" "value" $pin) -}}
+{{- include "mcallen.checkDigest" (dict "name" "editions.conventionsEvidenceSha256" "value" $evidence) -}}
 {{- $conventions := and $edition $pin -}}
 {{- $metricsPort := and $edition .Values.editions.metricsPort -}}
 {{- $conventionsDir := "/var/run/secrets/valley-table-conventions" -}}
@@ -71,7 +53,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
-        {{- if or $semantic $drive $edition }}
+        {{- if or $keyVolumes $edition }}
         # Gives the mounted key files group 65532 so mode 0440 is readable.
         fsGroup: 65532
         {{- end }}
@@ -90,7 +72,7 @@ spec:
             {{- if $edition }}
             - -c
             - |
-              {{- include "mcallen.restrictTCP" . | nindent 14 }}
+              {{- include "mcallen.restrictTCP" (dict "ports" (list 53 443) "names" "DNS and HTTPS") | nindent 14 }}
             - /app/edition_server.py
             - --editions
             - /projection
@@ -126,25 +108,7 @@ spec:
               value: {{ $evidence | quote }}
             {{- end }}
             {{- end }}
-            - name: PUBLIC_URL
-              value: {{ .Values.site.publicUrl | quote }}
-            - name: ALLOWED_ORIGINS
-              value: {{ .Values.site.allowedOrigins | quote }}
-            {{- if $semantic }}
-            # A file path only. The key itself never appears in env, values or config.
-            - name: VALLEY_TABLE_OPENAI_KEY_FILE
-              value: {{ printf "%s/api-key" $keyDir | quote }}
-            {{- end }}
-            {{- if $jev }}
-            - name: VALLEY_TABLE_TYPESAFE_KEY_FILE
-              value: {{ printf "%s/api-key" $jevDir | quote }}
-            {{- end }}
-            {{- if $drive }}
-            - name: VALLEY_TABLE_DRIVE_PROVIDER
-              value: {{ $provider | quote }}
-            - name: {{ if eq $provider "google" }}VALLEY_TABLE_GOOGLE_ISOCHRONES_KEY_FILE{{ else }}VALLEY_TABLE_AMAZON_LOCATION_KEY_FILE{{ end }}
-              value: {{ printf "%s/api-key" $driveDir | quote }}
-            {{- end }}
+            {{- include "mcallen.siteSettings" . | nindent 12 }}
           ports:
             - name: http
               containerPort: {{ .Values.service.targetPort }}
@@ -174,7 +138,7 @@ spec:
             capabilities:
               drop:
                 - ALL
-          {{- if or $semantic $drive $hours $edition }}
+          {{- if or $keyMounts $hours $edition }}
           volumeMounts:
           {{- end }}
             {{- if $edition }}
@@ -189,20 +153,8 @@ spec:
               mountPath: {{ $conventionsDir }}
               readOnly: true
             {{- end }}
-            {{- if $semantic }}
-            - name: embeddings-key
-              mountPath: {{ $keyDir }}
-              readOnly: true
-            {{- end }}
-            {{- if $jev }}
-            - name: jev-key
-              mountPath: {{ $jevDir }}
-              readOnly: true
-            {{- end }}
-            {{- if $drive }}
-            - name: drive-key
-              mountPath: {{ $driveDir }}
-              readOnly: true
+            {{- with $keyMounts }}
+            {{- . | nindent 12 }}
             {{- end }}
             {{- if $hours }}
             # The whole directory, never a subPath, so the kubelet swaps in new data without a restart.
@@ -248,7 +200,7 @@ spec:
               cpu: 250m
               memory: 128Mi
         {{- end }}
-      {{- if or $semantic $drive $hours $edition }}
+      {{- if or $keyVolumes $hours $edition }}
       volumes:
       {{- end }}
         {{- if $edition }}
@@ -283,34 +235,8 @@ spec:
               - key: rules.json
                 path: rules.json
         {{- end }}
-        {{- if $semantic }}
-        - name: embeddings-key
-          secret:
-            secretName: mcallen-embeddings
-            defaultMode: 0440
-            items:
-              - key: api-key
-                path: api-key
-        {{- end }}
-        {{- if $jev }}
-        - name: jev-key
-          secret:
-            secretName: mcallen-jev
-            optional: true
-            defaultMode: 288  # 0440, unambiguous in both YAML 1.1 and 1.2
-            items:
-              - key: api-key
-                path: api-key
-        {{- end }}
-        {{- if $drive }}
-        - name: drive-key
-          secret:
-            secretName: {{ if eq $provider "google" }}mcallen-google-isochrones{{ else }}mcallen-amazon-location{{ end }}
-            optional: true
-            defaultMode: 288  # 0440
-            items:
-              - key: api-key
-                path: api-key
+        {{- with $keyVolumes }}
+        {{- . | nindent 8 }}
         {{- end }}
         {{- if $hours }}
         # Maintained outside this chart and never templated. Optional, so the pod starts and
