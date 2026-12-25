@@ -38,6 +38,9 @@ spec:
             {{- if $ksm.job_label_allowlist }}
             - "--metric-labels-allowlist=jobs=[{{ join "," $ksm.job_label_allowlist }}]"
             {{- end }}
+            {{- if $ksm.metric_denylist }}
+            - "--metric-denylist={{ join "," $ksm.metric_denylist }}"
+            {{- end }}
             {{- if $ksm.watched_namespaces }}
             - "--namespaces={{ join "," $ksm.watched_namespaces }}"
             {{- end }}

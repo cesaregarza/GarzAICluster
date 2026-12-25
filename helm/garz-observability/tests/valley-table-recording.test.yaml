@@ -52,6 +52,45 @@ tests:
         exp_samples:
           - {labels: '{route="search"}', value: 0.075}
 
+  # What the collector says of the Service mcallen. It changes every ten minutes:
+  #    0  copy A is ready
+  #   10  A isn't ready
+  #   20  A isn't ready, but copy B is
+  #   30  A and B are ready
+  #   40  nothing says whether A is ready, and the cluster sends visitors to it
+  #   50  the slice is empty, or gone with the Service. Both look the same: only other Services have endpoints, one with a
+  #       longer name and one with the same name in another namespace among them
+  #   60  A is ready, under two kinds of address
+  #   70  no Service has an endpoint, so the metric is missing
+  #   80  nobody else has one, and A isn't ready
+  - name: where visitors are sent is down when no endpoint is ready, and unknown when the metric is missing
+    interval: 1m
+    input_series:
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-editions-a-1",address="a-1",ready="true"}'
+        values: '1x9 stale _x19 1x9 stale _x19 1x9 stale'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-editions-a-1",address="a-1",ready="false"}'
+        values: '_x10 1x19 stale _x49 1x9 stale'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-editions-a-1",address="a-1"}'
+        values: '_x40 1x9 stale'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-w9d4t",targetref_name="mcallen-editions-a-1",address="a-2",ready="true"}'
+        values: '_x60 1x9 stale'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-editions-b-1",address="b-1",ready="true"}'
+        values: '_x20 1x19 stale'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-other-k7x2p",targetref_name="other-1",address="other-1",ready="true"}'
+        values: '1x69 stale'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="default",endpointslice="mcallen-k7x2p",targetref_name="other-2",address="other-2",ready="true"}'
+        values: '1x69 stale'
+    promql_expr_test:
+      - {expr: &reach 'site:valley_table_endpoints_ready:count', eval_time: 5m, exp_samples: &one [{labels: 'site:valley_table_endpoints_ready:count', value: 1}]}
+      - {expr: *reach, eval_time: 15m, exp_samples: &none [{labels: 'site:valley_table_endpoints_ready:count', value: 0}]}
+      - {expr: *reach, eval_time: 25m, exp_samples: *one}
+      - {expr: *reach, eval_time: 35m, exp_samples: &two [{labels: 'site:valley_table_endpoints_ready:count', value: 2}]}
+      - {expr: *reach, eval_time: 45m, exp_samples: *one}
+      - {expr: *reach, eval_time: 55m, exp_samples: *none}
+      - {expr: *reach, eval_time: 65m, exp_samples: *two}
+      - {expr: *reach, eval_time: 75m, exp_samples: []}
+      - {expr: *reach, eval_time: 85m, exp_samples: *none}
+
   # Copy A is healthy all the time. Every ten minutes something else is wrong with copy B or with the cluster's report:
   #    0  nothing is wrong
   #   10  B serves the old edition
@@ -65,11 +104,14 @@ tests:
   #   90  the same, and B's page is gone
   #   100  the deployment counts two, but only A is ready by name
   #   110  both are ready again, and B's page has lacked its count of missing numbers for two minutes
+  # The endpoints of the Services are missing from minute 80 to 89 as well as with the empty report.
   - name: the ready copies, those that were not read and those behind, and what the pages make of them
     interval: 1m
     input_series:
       - series: 'up{job="kube-state-metrics",instance="made-up"}'
         values: '1x120'
+      - series: 'kube_endpointslice_endpoints{job="kube-state-metrics",namespace="garz-ai",endpointslice="mcallen-k7x2p",targetref_name="mcallen-editions-a-1",ready="true"}'
+        values: '1x59 stale _x9 1x9 stale _x9 1x30'
       - series: 'kube_deployment_status_replicas_available{job="kube-state-metrics",namespace="garz-ai",deployment="mcallen-editions"}'
         values: '2x29 1x9 2x19 stale _x9 0x9 1x19 2x20'
       - series: 'kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",condition="true",pod="mcallen-editions-a-1"}'
@@ -154,8 +196,8 @@ tests:
         exp_samples:
           - {labels: 'site:valley_table_copies_ready:count', value: 2}
           - {labels: 'site:valley_table_copies_unread:count', value: 1}
-      # The tile Edition served has a second number only while a copy with visitors serves an older one.
-      - expr: &oldest 'min(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"} and on (pod) kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-editions-.*",condition="true"} == 1) < max(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"})'
+      # The tile Guide served has a second number of one kind only while a copy with visitors serves an older one.
+      - expr: &oldest 'min(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"} and on (pod) kube_pod_status_ready{job="kube-state-metrics",namespace="garz-ai",pod=~"mcallen-(editions|tables)-.*",condition="true"} == 1) < max(valley_table_edition_served{job="kubernetes-pods",namespace="garz-ai"})'
         eval_time: 5m
         exp_samples: []
       - expr: *oldest
@@ -169,7 +211,7 @@ tests:
         eval_time: 55m
         exp_samples: []
       # The tile Cluster report: 0 is not read, although the exporter answers all the time.
-      - expr: &report 'max(up{job="kube-state-metrics"}) and count(kube_deployment_status_replicas_available{job="kube-state-metrics"}) and count(kube_pod_status_ready{job="kube-state-metrics"}) or vector(0)'
+      - expr: &report 'max(up{job="kube-state-metrics"}) and count(kube_deployment_status_replicas_available{job="kube-state-metrics"}) and count(kube_pod_status_ready{job="kube-state-metrics"}) and count(kube_endpointslice_endpoints{job="kube-state-metrics"}) or vector(0)'
         eval_time: 5m
         exp_samples:
           - {labels: '{}', value: 1}
@@ -181,3 +223,11 @@ tests:
         eval_time: 65m
         exp_samples:
           - {labels: '{}', value: 0}
+      - expr: *report
+        eval_time: 85m
+        exp_samples:
+          - {labels: '{}', value: 0}
+      - expr: *report
+        eval_time: 95m
+        exp_samples:
+          - {labels: '{}', value: 1}

@@ -53,6 +53,11 @@ monitoring:
           app.kubernetes.io/name: mcallen-editions
           app.kubernetes.io/component: web-preview
         port: 9109
+      # The same guide, read from the database's tables. No other pods have this name.
+      - namespace: garz-ai
+        podSelector:
+          app.kubernetes.io/name: mcallen-tables
+        port: 9109
   cilium:
     prometheusEgressKubeAPI:
       enabled: true

@@ -6,13 +6,21 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import unittest
+from collections import defaultdict
 from collections.abc import Iterator
 from pathlib import Path
 
 from ruamel.yaml import YAML
 
-CHART = Path(__file__).resolve().parents[1] / "helm" / "garz-observability"
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from validate_prometheus_config import load_rule_test_files  # noqa: E402
+from valley_table_names import EDITIONS, LABELS, METRICS, TABLES, on_tables  # noqa: E402
+
+CHART = ROOT / "helm" / "garz-observability"
 ADDRESS = "https://grafana.garz.ai/d/"
 PAGES = {
     "valley-table": "Valley Table", "valley-table-traffic": "Traffic and speed", "valley-table-paid": "Paid features",
@@ -22,18 +30,26 @@ PAGES = {
 MONITORING = {
     'up{job="prometheus"}', 'up{job="kube-state-metrics"}', 'up{job="alertmanager"}',
     'kube_deployment_status_replicas_available{job="kube-state-metrics"}', 'kube_pod_status_ready{job="kube-state-metrics"}',
+    'kube_endpointslice_endpoints{job="kube-state-metrics"}',
     'alertmanager_notifications_total{job="alertmanager"}', 'alertmanager_notifications_failed_total{job="alertmanager"}',
 }
-# Who reads the records that look at each running copy by its name.
+# The ways to name the pods and deployments: the older copy, all three together, and the two that visitors may reach.
+OWN_PODS = ('deployment="mcallen"', 'pod=~"mcallen-.*"', 'deployment=~"mcallen-(editions|tables)"', 'pod=~"mcallen-(editions|tables)-.*"')
+# Numbers that only the site with tables has.
+ONLY_ON_TABLES = ("valley_table_places_held_back", "valley_table_database_last_read_timestamp_seconds")
+# Who reads the records on the running copies, and the one on the copies that visitors are sent to.
 COPY_RECORDS = {
-    "site:valley_table_copies_ready:count": {
+    "site:valley_table_endpoints_ready:count": {
         "ValleyTableDown", "Valley Table / Live site", "Running copies / Live site", "Running copies / Ready for visitors",
+        "ValleyTableNumbersMissing", "Alerts / What Prometheus could read",
     },
+    # It also counts a copy that waits beside the site, so only the record on unread copies may start from it.
+    "site:valley_table_copies_ready:count": set(),
     "site:valley_table_copies_unread:count": {
         "ValleyTableNumbersMissing", "Alerts / Site numbers", "Alerts / What Prometheus could read",
     },
     "site:valley_table_copies_behind:count": {
-        "ValleyTableEditionNotServed", "Valley Table / Copies up to date", "Guide data / Copies up to date",
+        "ValleyTableEditionNotServed", "Valley Table / Guide in order", "Guide data / Guide in order",
     },
 }
 
@@ -60,8 +76,7 @@ def about_valley_table(metric: str, labels: str) -> bool:
         return True
     if metric.startswith("ALERTS"):
         return re.search(r'alertname=(~"ValleyTable\.\*"|"ValleyTable\w+")', labels) is not None
-    own_pods = r'deployment="mcallen(-editions)?"|pod=~"mcallen-(editions-)?\.\*"'
-    return 'namespace="garz-ai"' in labels and (metric.startswith("valley_table_") or re.search(own_pods, labels) is not None)
+    return 'namespace="garz-ai"' in labels and (metric.startswith("valley_table_") or any(pods in labels for pods in OWN_PODS))
 
 
 @unittest.skipUnless(shutil.which("helm"), "helm is required")
@@ -125,13 +140,54 @@ class ValleyTableMonitoringTests(unittest.TestCase):
             self.assertEqual({name for name, expression in asked if record in expression}, readers)
         for name, expression in asked:
             self.assertNotIn('up{job="kubernetes-pods"', expression, name)
-            self.assertNotIn('deployment="mcallen-editions"', expression, name)
+            self.assertNotIn('deployment=~"mcallen-', expression, name)
+
+    def test_whether_the_site_is_down_depends_on_its_service_and_no_other(self) -> None:
+        rendered = subprocess.run(["helm", "template", "mcallen", str(ROOT / "helm" / "mcallen")], check=True, capture_output=True, text=True).stdout
+        [service] = [doc["metadata"]["name"] for doc in YAML(typ="safe").load_all(rendered) if doc and doc["kind"] == "Service"]
+        [expression] = [rule["expr"] for rule in self.rules if rule.get("record") == "site:valley_table_endpoints_ready:count"]
+        [pattern] = re.findall(r'endpointslice=~"([^"]+)"', expression)
+        # Kubernetes adds a dash and five random letters and digits to the name of a Service.
+        self.assertRegex(f"{service}-k7x2p", f"^({pattern})$")
+        for other in (EDITIONS, TABLES, f"{service}2", f"another-{service}"):
+            self.assertNotRegex(f"{other}-k7x2p", f"^({pattern})$")
 
     def test_the_tiles_about_copies_ask_what_the_record_tests_try(self) -> None:
         [case] = [case for case in YAML(typ="safe").load(CHART / "tests" / "valley-table-recording.test.yaml")["tests"] if "what the pages make" in case["name"]]
         tried = {check["expr"] for check in case["promql_expr_test"] if "__name__" not in check["expr"]}
         self.assertEqual(len(tried), 2)
-        self.assertLessEqual(tried, {target["expr"] for _, target in self.queries()})
+        self.assertLessEqual(tried | set(map(on_tables, tried)), {target["expr"] for _, target in self.queries()})
+
+    def test_every_rule_and_every_panel_reads_both_sites(self) -> None:
+        asked = defaultdict(str, {rule.get("record") or rule["alert"]: rule["expr"] for rule in self.rules})
+        for panel, target in self.queries():
+            asked[panel] += "\n" + target["expr"]
+        for name, expressions in asked.items():
+            found = selectors(expressions)
+            self.assertEqual(sorted((METRICS[metric], labels) for metric, labels in found if metric in METRICS),
+                             sorted((metric, labels) for metric, labels in found if metric in METRICS.values()), name)
+            for label, (on_editions, on_the_other) in LABELS.items():
+                for values in re.findall(rf'\b{label}[=!]~?"([^"]*)"', expressions):
+                    self.assertEqual(on_editions in values.split("|"), on_the_other in values.split("|"), f"{name}: {values}")
+            self.assertNotRegex(expressions, "mcallen-[a-z]", f"{name} names the pods of one site")
+        for metric in ONLY_ON_TABLES:
+            self.assertEqual({name for name, expressions in asked.items() if metric in expressions},
+                             {"site:valley_table_copies_behind:count", "Guide data / Guide problems"})
+
+    def test_both_kinds_of_guide_file_can_be_chosen_and_have_a_name(self) -> None:
+        page = self.pages["valley-table-traffic"]
+        [choice] = page["templating"]["list"]
+        [table] = [panel for panel in page["panels"] if panel["title"] == "Each kind of page"]
+        [names] = [options for override in table["fieldConfig"]["overrides"] for setting in override["properties"] if setting["id"] == "mappings"
+                   for options in [setting["value"][0]["options"]] if "home" in options]
+        for route in LABELS["route"]:
+            self.assertIn(f"{names[route]['text']} : {route},", choice["query"])
+
+    def test_no_rule_knows_the_names_of_the_problems(self) -> None:
+        # They come from the site's code. A rule that lists them would be silent about the next one.
+        for rule in self.rules:
+            self.assertNotRegex(rule["expr"], r"\breason[=!]")
+        self.assertIn('query "reason:valley_table_problem:max"', self.alerts["ValleyTableEditionNotServed"]["annotations"]["description"])
 
     def test_no_tile_takes_missing_numbers_for_good_news(self) -> None:
         newest = {0: "Yes", 1: "No", 2: "No", 10: "No", None: "Not known"}
@@ -139,8 +195,8 @@ class ValleyTableMonitoringTests(unittest.TestCase):
         for page, title, words in (
             ("valley-table", "Live site", live),
             ("valley-table-copies", "Live site", live),
-            ("valley-table", "Copies up to date", newest),
-            ("valley-table-guide", "Copies up to date", newest),
+            ("valley-table", "Guide in order", newest),
+            ("valley-table-guide", "Guide in order", newest),
             ("valley-table-alerts", "Site numbers", {0: "All read", 1: "Not all read", 10: "Not all read", None: "Not known"}),
             ("valley-table-alerts", "Cluster report", {0: "Not read", 1: "Read", None: "No data"}),
         ):
@@ -191,6 +247,14 @@ class ValleyTableMonitoringTests(unittest.TestCase):
         checks = [check for case in cases for check in case["alert_rule_test"]]
         for fires in (True, False):
             self.assertEqual({check["alertname"] for check in checks if bool(check["exp_alerts"]) is fires}, set(self.alerts))
+
+    def test_the_tests_for_the_site_with_editions_run_for_the_one_with_tables_too(self) -> None:
+        tests = load_rule_test_files(str(CHART))
+        doubled = {name: text for name, text in tests.items() if name.startswith("on-tables.")}
+        self.assertEqual(set(doubled), {"on-tables.valley-table-alerts.test.yaml", "on-tables.valley-table-recording.test.yaml"})
+        for name, text in doubled.items():
+            self.assertNotRegex(text, r'mcallen-editions|valley_table_(edition|guide)|"guide', name)
+            self.assertIn("valley_table_changes_served", text, name)
 
     def test_the_pages_fit_in_one_configmap(self) -> None:
         # Applying an object also keeps a copy of it in an annotation, and annotations end at 256 KiB.

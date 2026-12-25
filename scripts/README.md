@@ -259,10 +259,14 @@ Utilities that were previously bundled with the app repo move here when they are
   With the production values it also runs the next script. That takes about a minute and is stopped after five.
 
 - `verify_valley_table_copies.py` – tries every situation of two running copies of
-  Valley Table against the chart's records on copies and its alert on a site that is
-  down, and compares them with a plain definition. The hosted chart job runs it through
-  `validate_prometheus_config.py`. Start it alone while you work on those rules. It runs
-  `promtool` in the same container. Pass `--promtool PATH` to use another one.
+  one Valley Table deployment, and most of a copy of each, against the chart's records
+  on copies, and compares them with a plain definition. The hosted chart job runs it
+  through `validate_prometheus_config.py`.
+  Start it alone while you work on those rules. It runs one `promtool` for each
+  processor, in the same container. Pass `--promtool PATH` to use another one.
+
+- `valley_table_names.py` – the two sets of names that Valley Table's deployments have in
+  Prometheus. The rule tests and the checks above use it.
 
 - `check_agent_control_plane_registry_compat.py` – materializes the live
   Agent Control Plane registry overlay into a checked-out `agent-platform`

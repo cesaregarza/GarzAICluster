@@ -27,7 +27,7 @@
         "multi": true,
         "includeAll": true,
         "allValue": ".*",
-        "query": "Home page : home, Restaurant pages : place, Searches : search, Similar dishes : similar_dishes, Drive time : drive_time, AI assistants : mcp, Scripts, styles and pictures : files, Unknown addresses : other, Guide for the home page : guide, Whole guide : data, Privacy and terms : pages",
+        "query": "Home page : home, Restaurant pages : place, Searches : search, Similar dishes : similar_dishes, Drive time : drive_time, AI assistants : mcp, Scripts, styles and pictures : files, Unknown addresses : other, Guide for the home page : guide, List for the home page : list, Whole guide : data, Privacy and terms : pages",
         "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
       }
     ]
@@ -259,7 +259,7 @@
         },
         {
           "refId": "G",
-          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"files|guide|data|pages\"}[1h] offset -1h))",
+          "expr": "sum(sum_over_time(route:valley_table_requests:increase15s{route=~\"$page\",route=~\"files|guide|list|data|pages\"}[1h] offset -1h))",
           "legendFormat": "files"
         },
         {
@@ -327,7 +327,7 @@
         },
         {
           "refId": "B",
-          "expr": "max(route:valley_table_request_seconds:p95_1h{route=~\"$page\",route=~\"files|guide|data|pages|other\"})",
+          "expr": "max(route:valley_table_request_seconds:p95_1h{route=~\"$page\",route=~\"files|guide|list|data|pages|other\"})",
           "legendFormat": "rest"
         }
       ]
@@ -544,8 +544,9 @@
                       "files": {"text": "Scripts, styles and pictures", "index": 6},
                       "other": {"text": "Unknown addresses", "index": 7},
                       "guide": {"text": "Guide for the home page", "index": 8},
-                      "data": {"text": "Whole guide", "index": 9},
-                      "pages": {"text": "Privacy and terms", "index": 10}
+                      "list": {"text": "List for the home page", "index": 9},
+                      "data": {"text": "Whole guide", "index": 10},
+                      "pages": {"text": "Privacy and terms", "index": 11}
                     }
                   }
                 ]

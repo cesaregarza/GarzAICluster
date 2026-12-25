@@ -23,7 +23,7 @@
       "id": 1,
       "type": "stat",
       "title": "Live site",
-      "description": "Down means the cluster reports no ready copy: Running copies shows what happened just before.",
+      "description": "Down means the cluster has no ready copy to send visitors to: Running copies shows what happened just before.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 0, "y": 0},
       "fieldConfig": {
@@ -50,7 +50,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "site:valley_table_copies_ready:count",
+          "expr": "site:valley_table_endpoints_ready:count",
           "instant": true,
           "range": false
         }
@@ -93,8 +93,8 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Copies up to date",
-      "description": "No means a copy serves an older edition, so some visitors may see older facts. Not known means that not every ready copy was read. Guide data and Alerts say more.",
+      "title": "Guide in order",
+      "description": "No means a copy serves an older guide or names a problem, so some visitors may see older facts or miss a feature. Not known means that not every ready copy was read. Guide data and Alerts say more.",
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0},
       "fieldConfig": {
@@ -216,7 +216,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind!=\"guide_load\"}[$__range]))",
+          "expr": "sum(increase(valley_table_errors_total{job=\"kubernetes-pods\",namespace=\"garz-ai\",kind!~\"guide_load|load\"}[$__range]))",
           "instant": true,
           "range": false
         }
@@ -311,7 +311,7 @@
                     "options": {
                       "ValleyTableDown": {"text": "The site is down", "index": 0},
                       "ValleyTableErrors": {"text": "Too many errors", "index": 1},
-                      "ValleyTableEditionNotServed": {"text": "Edition not served", "index": 2},
+                      "ValleyTableEditionNotServed": {"text": "Trouble with the guide", "index": 2},
                       "ValleyTablePaidFeatureNearLimit": {"text": "Paid limit near", "index": 3},
                       "ValleyTableNumbersMissing": {"text": "Numbers can't be read", "index": 4}
                     }
@@ -392,7 +392,7 @@
       "gridPos": {"h": 9, "w": 12, "x": 12, "y": 6},
       "options": {
         "mode": "markdown",
-        "content": "- **[Traffic and speed](/d/valley-table-traffic?${__url_time_range})** What is asked for, what fails and how long answers take.\n- **[Paid features](/d/valley-table-paid?${__url_time_range})** Calls to outside services, against each copy's own limits.\n- **[Guide data](/d/valley-table-guide?${__url_time_range})** Which edition is served, and what the guide is missing.\n- **[Running copies](/d/valley-table-copies?${__url_time_range})** Memory, CPU, restarts and releases.\n- **[Alerts](/d/valley-table-alerts?${__url_time_range})** What fired, what it means, and whether messages go out.\n\nNumbers go back 15 days, because Prometheus keeps no more."
+        "content": "- **[Traffic and speed](/d/valley-table-traffic?${__url_time_range})** What is asked for, what fails and how long answers take.\n- **[Paid features](/d/valley-table-paid?${__url_time_range})** Calls to outside services, against each copy's own limits.\n- **[Guide data](/d/valley-table-guide?${__url_time_range})** Which guide is served, and what it is missing.\n- **[Running copies](/d/valley-table-copies?${__url_time_range})** Memory, CPU, restarts and releases.\n- **[Alerts](/d/valley-table-alerts?${__url_time_range})** What fired, what it means, and whether messages go out.\n\nNumbers go back 15 days, because Prometheus keeps no more."
       }
     },
     {
