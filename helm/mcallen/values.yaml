@@ -138,10 +138,14 @@ tables:
   # settings.
   conventionsSha256: "111db61fb67ca33d24419b7010ef9ebcf80ebba83ee55352ed900abd0f6fcc73"
   conventionsPlacesSha256: "a8e302c05f13ada07dbe41ebbb70302ecb883a7aa363c782d36e420c3b0b2fea"
+  # Sized for up to 20,000 dishes, from a load test in December 2026. With that many, one search in twenty took 0.47
+  # seconds or more on half a CPU and 0.25 on a whole one. More than one CPU is no use, because the site is one Python
+  # process. While a change is taken in, a second copy of the restaurants stands beside the first, and 256Mi was not
+  # enough for both at 25,000 dishes.
   resources:
     requests:
       cpu: 20m
       memory: 64Mi
     limits:
-      cpu: 500m
-      memory: 256Mi
+      cpu: "1"
+      memory: 512Mi

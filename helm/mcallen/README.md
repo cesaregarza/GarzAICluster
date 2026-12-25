@@ -55,10 +55,10 @@ last successful projection serving.
 
 ## Moving to the database's tables
 
-`mcallen-tables` has the same limits, keys and protection as
-`mcallen-editions`. It has no reader, no projection and no weekly hours,
-because its web container reads the database itself. For that, this container
-alone may also open connections to the database's port.
+`mcallen-tables` has the same keys and protection as `mcallen-editions`, and
+more CPU and memory, because its menus grow. It has no reader, no projection and
+no weekly hours, because its web container reads the database itself. For that,
+this container alone may also open connections to the database's port.
 
 ### Before the first step
 
