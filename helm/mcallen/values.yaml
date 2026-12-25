@@ -116,8 +116,8 @@ tables:
   image:
     repository: registry.digitalocean.com/sendouq/valley-table
     # Both come from the app's release script. They must be set while enabled is true.
-    digest: ""
-    sourceRevision: ""
+    digest: "sha256:afac45b25b38e82b7601b765b969d642b9bc88839e4838a2512f16654b04e19b"
+    sourceRevision: "566f939ceff448ed365bc2652c8e954eff781a1b"
     pullPolicy: IfNotPresent
   database:
     # An existing Secret, which this chart doesn't create. The pod mounts these two keys as files in directory.
@@ -129,7 +129,7 @@ tables:
     certificate: ca.crt
     # The port in that connection string. The web container may open connections to 53, 443 and this port only. It
     # must be set while enabled is true.
-    port: ""
+    port: 25060
   # The restaurants a starting pod may leave out, because it can't serve them, and still get visitors. The app's
   # README gives the reason for the number, under Metrics.
   mostHeldBack: 3
