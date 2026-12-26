@@ -116,8 +116,8 @@ tables:
   image:
     repository: registry.digitalocean.com/sendouq/valley-table
     # Both come from the app's release script. They must be set while enabled is true.
-    digest: "sha256:95a96df301695ce9f2ab9eef5f3122f667e2783a6c4cfb7d4a9df7623c5bec0b"
-    sourceRevision: "ece260f3e9e5b2c1972c284108909cd8a545fe88"
+    digest: "sha256:0846f8113273f6af46309eea8504d2285667b4c559d6c66f9670f0482508e0f4"
+    sourceRevision: "dd9e1dbfdbc28286644acc4bda555aec18ea2f05"
     pullPolicy: IfNotPresent
   database:
     # An existing Secret, which this chart doesn't create. The pod mounts these two keys as files in directory.
