@@ -7,9 +7,9 @@ served at https://mcallen.garz.ai with a read-only MCP endpoint at `POST /mcp`.
 
 App code, data, tests, the Dockerfile and the release script live in
 `cesaregarza/valley-table` and are edited only there. This chart owns the
-deployments and holds no copy of the site. The original release uses
-`image.digest` and `image.sourceRevision`. The second release uses
-`editions.image` and `editions.reader`. The third uses `tables.image`.
+deployments and holds no copy of the site. The live site uses `tables.image`.
+The two earlier versions have pins of their own: `image`, and `editions.image`
+with `editions.reader`. A release never touches those.
 
 Nothing deploys from the app repository. A change reaches the cluster only as a
 reviewed commit to this repository that Argo CD then syncs.
@@ -18,19 +18,25 @@ reviewed commit to this repository that Argo CD then syncs.
 
 | Deployment | What it is | `serve` | Copies |
 | --- | --- | --- | --- |
-| `mcallen` | The original site, with the guide in its image and the weekly hours | `mcallen` | `replicaCount` |
-| `mcallen-editions` | Today's site. A reader beside it brings the guide as whole files | `editions` | `editions.replicaCount` |
-| `mcallen-tables` | The site that reads the database's tables. Off until `tables.enabled` is `true` | `tables` | `tables.replicaCount` |
+| `mcallen-tables` | **The live site.** It reads the database's tables. Off until `tables.enabled` is `true` | `tables` | `tables.replicaCount` |
+| `mcallen-editions` | The version before. A reader beside it brings the guide as whole files. **Stopped** | `editions` | `editions.replicaCount`, 0 |
+| `mcallen` | The original site, with the guide in its image and the weekly hours. **Stopped** | `mcallen` | `replicaCount`, 0 |
 
 They run independently, each with labels and a number of copies of its own.
 `serve` alone says which one the Service leads visitors to. The render fails
 if `serve` has another value, and if the chosen deployment is off or has no
 copies. It can't see whether the pods are ready, so check that first.
 
-**`mcallen` is not the way back.** It is the original site and has nothing that
-was published since. Don't set `serve: mcallen` to undo a switch.
+**The two stopped versions are not a way back.** Neither has anything that was
+published since December 25, 2026. To undo a release, see [Rollback](#rollback).
+
+They keep the images they last ran with, and could only start with those. A
+later release may no longer have the program that they start. So never set
+`image`, `editions.image` or `editions.reader` to a new release.
 
 ## The deployment `mcallen-editions`
+
+It is stopped. This is how it ran.
 
 Only `mcallen-editions` runs the additional reader. Before syncing, provision
 the dedicated `mcallen-editions` Secret in the release namespace outside this
@@ -62,10 +68,8 @@ this container alone may also open connections to the database's port.
 
 ### Before the first step
 
-1. **The images.** `tables.image.digest` and `tables.image.sourceRevision` come
-   from the app's release script, as for the other two. The same release has the
-   old site's program too, and a reader is built from the same commit. Have both
-   ready: the way back needs them (step 3).
+1. **The image.** `tables.image.digest` and `tables.image.sourceRevision` come
+   from the app's release script.
 2. **The Secret** `tables.database.secretName` in `garz-ai`. It comes from this
    repository's encrypted file `secrets/garz-ai/mcallen-tables.enc.yaml`, which
    has to be merged and synced first. It has two keys:
@@ -92,25 +96,16 @@ this container alone may also open connections to the database's port.
 
 ### The three steps
 
-Each step is a change of `values.yaml`, and each takes effect when it is
-merged. `research/table-switch.md` in the app repository says when, and how to
-fill the tables and measure the new pods between steps 1 and 2.
+All three are done.
 
-| Step | Change | What it does | The way back |
-| --- | --- | --- | --- |
-| 1. The new deployment beside the old one | `tables.enabled: true`, with the values above | Adds `mcallen-tables`. No visitor reaches it. Its pods answer `/healthz`, but `/readyz` only once the tables are filled | `tables.enabled: false` removes it |
-| 2. Move the visitors | `serve: tables` | Changes the Service's selector and nothing else | `serve: editions`, at once, as long as the old copies run |
-| 3. Stop the old one | `editions.replicaCount: 0`, and in the same change `editions.image` and `editions.reader` of the new release | Stops the old pods. The new images start nothing yet | `editions.replicaCount: 1`. Wait until the pod is ready, about a minute. Only then `serve: editions`, in a second merge, or visitors get errors for that minute |
+| Step | Change | Done |
+| --- | --- | --- |
+| 1. The new deployment beside the old one | `tables.enabled: true`, with the values above | December 24, 2026 |
+| 2. Move the visitors | `serve: tables` | December 25, 2026 |
+| 3. Stop the old ones | `editions.replicaCount: 0` and `replicaCount: 0`, with their images as they were | December 29, 2026 |
 
-**Why step 3 changes the images.** The old pods take files of up to 4,000,000
-bytes and only a guide with at least one checked dish. The guide can outgrow that
-in its tables. The old site's program in the new release takes 16,000,000 bytes
-and any guide. Until step 3 nothing changes in the tables, so the old pods are
-good enough until then.
-
-Going back only moves visitors. The old site doesn't have what was published
-in the tables since. The same document says how to bring that along, and that
-comes first.
+There is no step back to whole files. If the database is lost, the app
+repository has the steps in `research/place-server.md`.
 
 ### While the new pods wait
 
@@ -176,7 +171,7 @@ Clear the evidence digest to restore the exact guide check. Set
 variables, even if an evidence digest remains. Wait for rollout before
 retiring the Secret.
 
-## Original image release
+## Releasing an image
 
 In the app repository, with registry access:
 
@@ -186,9 +181,10 @@ python3 -B release.py build <40-char-sha>
 python3 -B release.py check sha256:<digest> <40-char-sha>
 ```
 
-Then set `image.digest` to the printed digest and `image.sourceRevision` to the
-same commit, in one commit here. The reviewer runs `check` on that pair, which
-compares the pushed image with the commit, file by file.
+Then set `tables.image.digest` to the printed digest and
+`tables.image.sourceRevision` to the same commit, in one commit here. The
+reviewer runs `check` on that pair, which compares the pushed image with the
+commit, file by file.
 
 ```sh
 uv run python -m unittest tests.test_mcallen_chart
@@ -206,6 +202,7 @@ pod is healthy.
 
 On the cluster, the pod template carries the annotation
 `valley-table.garz.ai/source-revision` with the built SHA.
+For the live site, put `mcallen-tables` in place of `mcallen`.
 
 ```sh
 kubectl -n garz-ai get deploy mcallen \
@@ -214,12 +211,9 @@ kubectl -n garz-ai get deploy mcallen \
 
 ## Rollback
 
-Put `image.digest` and `image.sourceRevision` back to the earlier pair, or
-revert the release commit. Images keep their `sha-<commit>` tag, so registry
-cleanup does not remove them.
-
-To return to a release from before this chart pinned an image, revert the whole
-commit that switched it over.
+Put `tables.image.digest` and `tables.image.sourceRevision` back to the earlier
+pair, or revert the release commit. Images keep their `sha-<commit>` tag, so
+registry cleanup does not remove them.
 
 ## Deploy
 
@@ -305,6 +299,8 @@ back routing alone, set `drive.provider: disabled` and wait for the new web
 pod before retiring the old Secret.
 
 ## Weekly hours snapshot
+
+This is about the original `mcallen`, which is stopped.
 
 `hours.enabled` in `values.yaml` is `true` for this release. On, the server
 runs with `--hours-snapshot /var/run/valley-hours/guide.snapshot`, and the pod
