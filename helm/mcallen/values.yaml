@@ -1,12 +1,12 @@
 # mcallen.garz.ai serves Valley Table. The app and its files ship in one container image,
 # built from one commit of the app repository and pinned here by digest.
 
-# The deployment that gets the visitors: mcallen, editions or tables. Only change it when that one's pods are ready.
-# mcallen is the original site. It is not the way back from the other two.
+# The deployment that gets the visitors. tables is the live site. The other two are earlier versions without anything
+# published since December 25, 2026, so neither is a way back.
 serve: tables
 
-# Copies of the original mcallen. editions and tables have a number of their own.
-replicaCount: 1
+# Copies of the original mcallen. editions and tables have a number of their own. Stopped, see the README.
+replicaCount: 0
 
 image:
   repository: registry.digitalocean.com/sendouq/valley-table
@@ -79,7 +79,8 @@ resources:
 
 # The second deployment, mcallen-editions. It has a separate projection and never mounts weekly hours.
 editions:
-  replicaCount: 1
+  # Stopped, see the README. Never give it the image of a later release, which may not have its program.
+  replicaCount: 0
   # The live web pods answer /metrics on this port for Prometheus. An image from before the app's --metrics-port
   # option does not start with it, so empty this in the same change that goes back to one.
   metricsPort: 9109
