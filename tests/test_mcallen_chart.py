@@ -499,7 +499,7 @@ class McAllenChartTests(unittest.TestCase):
         result = render(template="ingress")
         self.assertEqual(result.returncode, 0, result.stderr)
         paths = YAML(typ="safe").load(result.stdout)["spec"]["rules"][0]["http"]["paths"]
-        exact = {"/", "/privacy", "/terms", "/mcp", "/healthz", "/app.js", "/list.js", "/style.css",
+        exact = {"/", "/saved", "/restaurants", "/privacy", "/terms", "/mcp", "/healthz", "/app.js", "/list.js", "/style.css",
                  "/base.css", "/place.css", "/favicon.svg", "/geist.woff2", "/geist-vietnamese.woff2",
                  "/geist-mono.woff2", "/share.png", "/apple-touch-icon.png", "/sitemap.xml"}
         expected = {path: "Exact" for path in exact}
